@@ -1,4 +1,307 @@
 
+/* DUO PLAY V4.0 在线双人房间 */
+(() => {
+  const SUPABASE_URL = "https://qqdgamrffgoeffcmgyin.supabase.co";
+const SUPABASE_KEY = "sb_publishable__b276AhtoYYNuoNxoa--Gg_jh-p6tbw";
+
+  const old = document.getElementById("duo-online-panel");
+  if (old) old.remove();
+
+  const style = document.createElement("style");
+  style.textContent = `
+    #duo-online-btn {
+      position:fixed;right:18px;bottom:90px;z-index:9998;
+      border:0;border-radius:30px;padding:14px 20px;
+      background:#6558f5;color:white;font-size:15px;
+      box-shadow:0 5px 20px #0003;
+    }
+    #duo-online-panel {
+      position:fixed;inset:0;z-index:9999;
+      background:#10121bea;display:none;overflow:auto;
+      color:white;padding:25px 18px;
+      font-family:Arial,sans-serif;
+    }
+    #duo-online-panel .duo-box {
+      max-width:440px;margin:35px auto;
+      background:#202333;border-radius:22px;padding:22px;
+    }
+    #duo-online-panel input {
+      box-sizing:border-box;width:100%;padding:14px;
+      border:1px solid #555;border-radius:10px;
+      background:#151827;color:white;font-size:16px;margin:8px 0;
+    }
+    #duo-online-panel button {
+      border:0;border-radius:10px;padding:13px;
+      font-size:15px;cursor:pointer;
+    }
+    .duo-action {
+      width:100%;background:#6558f5;color:white;margin:7px 0;
+    }
+    .duo-secondary {
+      width:100%;background:#393e53;color:white;margin:7px 0;
+    }
+    #duo-online-board {
+      display:grid;grid-template-columns:repeat(3,1fr);
+      gap:8px;margin:20px auto;max-width:300px;
+    }
+    .duo-cell {
+      aspect-ratio:1;background:#30364d;color:white;
+      font-size:42px;border-radius:12px;
+    }
+    #duo-online-status {
+      text-align:center;color:#b9baff;line-height:1.7;
+    }
+  `;
+  document.head.appendChild(style);
+
+  document.body.insertAdjacentHTML("beforeend", `
+    <button id="duo-online-btn">🌐 异地联机</button>
+    <div id="duo-online-panel">
+      <div class="duo-box">
+        <button id="duo-online-close" class="duo-secondary">返回游戏大厅</button>
+        <h2>🌐 DUO PLAY 在线房间</h2>
+        <p>创建房间邀请朋友，或输入朋友的房间号加入。</p>
+        <button id="duo-create" class="duo-action">创建房间</button>
+        <input id="duo-room-input" placeholder="输入朋友的房间号">
+        <button id="duo-join" class="duo-action">加入房间</button>
+        <p id="duo-room-info"></p>
+        <p id="duo-online-status">等待连接</p>
+        <hr>
+        <h3 style="text-align:center">在线井字棋</h3>
+        <div id="duo-online-board"></div>
+        <p id="duo-turn" style="text-align:center">创建或加入房间后开始</p>
+        <button id="duo-reset" class="duo-secondary">重新开始</button>
+      </div>
+    </div>
+  `);
+
+  const panel = document.getElementById("duo-online-panel");
+  const status = document.getElementById("duo-online-status");
+  const roomInfo = document.getElementById("duo-room-info");
+  const turnInfo = document.getElementById("duo-turn");
+  const board = document.getElementById("duo-online-board");
+
+  let supabaseClient = null;
+  let channel = null;
+  let role = "";
+  let room = "";
+  let game = {
+    cells: Array(9).fill(""),
+    turn: "X",
+    winner: ""
+  };
+
+  function loadSDK() {
+    return new Promise((resolve, reject) => {
+      if (window.supabase) return resolve();
+
+      const script = document.createElement("script");
+      script.src =
+        "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
+      script.onload = resolve;
+      script.onerror = () => reject(
+        new Error("联机组件加载失败，请检查网络")
+      );
+      document.head.appendChild(script);
+    });
+  }
+
+  function render() {
+    board.innerHTML = "";
+
+    game.cells.forEach((value, index) => {
+      const cell = document.createElement("button");
+      cell.className = "duo-cell";
+      cell.textContent = value;
+      cell.onclick = () => play(index);
+      board.appendChild(cell);
+    });
+
+    if (game.winner) {
+      turnInfo.textContent =
+        game.winner === "平局" ? "平局！" : game.winner + " 获胜！";
+    } else {
+      turnInfo.textContent =
+        "当前回合：" + game.turn +
+        "（你是 " + (role === "host" ? "X" : "O") + "）";
+    }
+  }
+
+  function checkWinner(cells) {
+    const lines = [
+      [0,1,2],[3,4,5],[6,7,8],
+      [0,3,6],[1,4,7],[2,5,8],
+      [0,4,8],[2,4,6]
+    ];
+
+    for (const line of lines) {
+      const [a,b,c] = line;
+      if (cells[a] && cells[a] === cells[b] &&
+          cells[a] === cells[c]) return cells[a];
+    }
+
+    return cells.every(Boolean) ? "平局" : "";
+  }
+
+  async function sendGame() {
+    if (!channel) return;
+
+    await channel.send({
+      type: "broadcast",
+      event: "game_state",
+      payload: game
+    });
+  }
+
+  async function play(index) {
+    if (!channel || game.winner || game.cells[index]) return;
+
+    const mySymbol = role === "host" ? "X" : "O";
+    if (game.turn !== mySymbol) return;
+
+    game.cells[index] = mySymbol;
+    game.winner = checkWinner(game.cells);
+
+    if (!game.winner) {
+      game.turn = mySymbol === "X" ? "O" : "X";
+    }
+
+    render();
+    await sendGame();
+  }
+
+  async function connectRoom(roomCode, myRole) {
+    try {
+      if (SUPABASE_URL.includes("在这里") ||
+          SUPABASE_KEY.includes("在这里")) {
+        alert("请先填写 Supabase 项目网址和 Publishable key。");
+        return;
+      }
+
+      status.textContent = "正在连接……";
+      role = myRole;
+      room = roomCode;
+
+      if (channel) {
+        await supabaseClient.removeChannel(channel);
+        channel = null;
+      }
+
+      await loadSDK();
+
+      supabaseClient = window.supabase.createClient(
+        SUPABASE_URL,
+        SUPABASE_KEY
+      );
+
+      channel = supabaseClient.channel("duoplay-room-" + room, {
+        config: {
+          broadcast: { self: false }
+        }
+      });
+
+      channel
+        .on("broadcast", { event: "game_state" }, message => {
+          if (message.payload) {
+            game = message.payload;
+            render();
+          }
+        })
+        .on("broadcast", { event: "hello" }, async () => {
+          if (role === "host") await sendGame();
+        })
+        .subscribe(async state => {
+          if (state === "SUBSCRIBED") {
+            status.textContent = "🟢 已连接，等待好友进入";
+            roomInfo.textContent =
+              "房间号：" + room + "（点击复制）";
+            roomInfo.style.cursor = "pointer";
+            roomInfo.onclick = () => {
+              if (navigator.clipboard) {
+                navigator.clipboard.writeText(room);
+                status.textContent = "房间号已复制，发给好友即可";
+              }
+            };
+
+            if (role === "guest") {
+              await channel.send({
+                type: "broadcast",
+                event: "hello",
+                payload: { joined: true }
+              });
+            }
+          } else if (state === "CHANNEL_ERROR" ||
+                     state === "TIMED_OUT") {
+            status.textContent = "连接失败，请检查项目网址和密钥";
+          }
+        });
+
+      render();
+    } catch (error) {
+      status.textContent = "出错：" + error.message;
+    }
+  }
+
+  document.getElementById("duo-online-btn").onclick = () => {
+    panel.style.display = "block";
+  };
+
+  document.getElementById("duo-online-close").onclick = () => {
+    panel.style.display = "none";
+  };
+
+  document.getElementById("duo-create").onclick = () => {
+    const bytes = new Uint8Array(4);
+    crypto.getRandomValues(bytes);
+    const code = Array.from(bytes)
+      .map(x => x.toString(16).padStart(2, "0"))
+      .join("")
+      .toUpperCase();
+
+    game = {
+      cells: Array(9).fill(""),
+      turn: "X",
+      winner: ""
+    };
+
+    connectRoom(code, "host");
+  };
+
+  document.getElementById("duo-join").onclick = () => {
+    const code = document.getElementById("duo-room-input")
+      .value.trim().toUpperCase();
+
+    if (!/^[A-F0-9]{8}$/.test(code)) {
+      alert("请输入正确的8位房间号");
+      return;
+    }
+
+    game = {
+      cells: Array(9).fill(""),
+      turn: "X",
+      winner: ""
+    };
+
+    connectRoom(code, "guest");
+  };
+
+  document.getElementById("duo-reset").onclick = async () => {
+    if (role !== "host") {
+      alert("请房主重新开始游戏");
+      return;
+    }
+
+    game = {
+      cells: Array(9).fill(""),
+      turn: "X",
+      winner: ""
+    };
+
+    render();
+    await sendGame();
+  };
+})();
+
 /* DUO PLAY V3.0 - 游戏体验升级 */
 
 const DuoStats = {
