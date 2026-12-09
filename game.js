@@ -1,714 +1,662 @@
 
-/* DUO PLAY V4.0 在线双人房间 */
-(() => {
-  const SUPABASE_URL = "https://qqdgamrffgoeffcmgyin.supabase.co";
-const SUPABASE_KEY = "sb_publishable__b276AhtoYYNuoNxoa--Gg_jh-p6tbw";
+/* =====================================
+   DUO PLAY V10.0
+   游戏大厅 / 50款游戏 / 收藏 / 战绩 / 在线井字棋
+===================================== */
 
-  const old = document.getElementById("duo-online-panel");
-  if (old) old.remove();
+const SUPABASE_URL = "https://qqdgamrffgoeffcmgyin.supabase.co";
+const SUPABASE_KEY = localStorage.getItem("duo_supabase_key") || "";
 
-  const style = document.createElement("style");
-  style.textContent = `
-    #duo-online-btn {
-      position:fixed;right:18px;bottom:90px;z-index:9998;
-      border:0;border-radius:30px;padding:14px 20px;
-      background:#6558f5;color:white;font-size:15px;
-      box-shadow:0 5px 20px #0003;
-    }
-    #duo-online-panel {
-      position:fixed;inset:0;z-index:9999;
-      background:#10121bea;display:none;overflow:auto;
-      color:white;padding:25px 18px;
-      font-family:Arial,sans-serif;
-    }
-    #duo-online-panel .duo-box {
-      max-width:440px;margin:35px auto;
-      background:#202333;border-radius:22px;padding:22px;
-    }
-    #duo-online-panel input {
-      box-sizing:border-box;width:100%;padding:14px;
-      border:1px solid #555;border-radius:10px;
-      background:#151827;color:white;font-size:16px;margin:8px 0;
-    }
-    #duo-online-panel button {
-      border:0;border-radius:10px;padding:13px;
-      font-size:15px;cursor:pointer;
-    }
-    .duo-action {
-      width:100%;background:#6558f5;color:white;margin:7px 0;
-    }
-    .duo-secondary {
-      width:100%;background:#393e53;color:white;margin:7px 0;
-    }
-    #duo-online-board {
-      display:grid;grid-template-columns:repeat(3,1fr);
-      gap:8px;margin:20px auto;max-width:300px;
-    }
-    .duo-cell {
-      aspect-ratio:1;background:#30364d;color:white;
-      font-size:42px;border-radius:12px;
-    }
-    #duo-online-status {
-      text-align:center;color:#b9baff;line-height:1.7;
-    }
-  `;
-  document.head.appendChild(style);
+const $ = id => document.getElementById(id);
 
-  document.body.insertAdjacentHTML("beforeend", `
-    <button id="duo-online-btn">🌐 异地联机</button>
-    <div id="duo-online-panel">
-      <div class="duo-box">
-        <button id="duo-online-close" class="duo-secondary">返回游戏大厅</button>
-        <h2>🌐 DUO PLAY 在线房间</h2>
-        <p>创建房间邀请朋友，或输入朋友的房间号加入。</p>
-        <button id="duo-create" class="duo-action">创建房间</button>
-        <input id="duo-room-input" placeholder="输入朋友的房间号">
-        <button id="duo-join" class="duo-action">加入房间</button>
-        <p id="duo-room-info"></p>
-        <p id="duo-online-status">等待连接</p>
-        <hr>
-        <h3 style="text-align:center">在线井字棋</h3>
-        <div id="duo-online-board"></div>
-        <p id="duo-turn" style="text-align:center">创建或加入房间后开始</p>
-        <button id="duo-reset" class="duo-secondary">重新开始</button>
-      </div>
-    </div>
-  `);
+const gameList = [
+  ["井字棋","♟️","棋类","tic"],
+  ["五子棋","⚫","棋类","gomoku"],
+  ["四子棋","🔴","棋类","connect"],
+  ["国际象棋","♞","棋类","quick"],
+  ["中国象棋","🏮","棋类","quick"],
+  ["黑白棋","⚪","棋类","quick"],
+  ["跳棋","🔵","棋类","quick"],
+  ["围棋入门","⚫","棋类","quick"],
 
-  const panel = document.getElementById("duo-online-panel");
-  const status = document.getElementById("duo-online-status");
-  const roomInfo = document.getElementById("duo-room-info");
-  const turnInfo = document.getElementById("duo-turn");
-  const board = document.getElementById("duo-online-board");
+  ["记忆翻牌","🃏","益智","memory"],
+  ["数字华容道","🔢","益智","quick"],
+  ["数独竞速","🧩","益智","quick"],
+  ["猜数字","🎯","益智","guess"],
+  ["2048对战","🔳","益智","quick"],
+  ["连连看","🀄","益智","memory"],
+  ["扫雷竞速","💣","益智","quick"],
 
-  let supabaseClient = null;
-  let channel = null;
-  let role = "";
-  let room = "";
-  let game = {
-    cells: Array(9).fill(""),
-    turn: "X",
-    winner: ""
-  };
+  ["反应速度","⚡","反应","reaction"],
+  ["颜色挑战","🎨","反应","reaction"],
+  ["快速点击","👆","反应","click"],
+  ["打字竞速","⌨️","反应","typing"],
+  ["眼疾手快","👀","反应","reaction"],
 
-  function loadSDK() {
-    return new Promise((resolve, reject) => {
-      if (window.supabase) return resolve();
+  ["石头剪刀布","✊","竞技","rps"],
+  ["乒乓球","🏓","竞技","score"],
+  ["桌球","🎱","竞技","score"],
+  ["弹球","🏀","竞技","score"],
+  ["贪吃蛇对战","🐍","竞技","quick"],
+  ["飞机躲避","✈️","竞技","reaction"],
 
-      const script = document.createElement("script");
-      script.src =
-        "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
-      script.onload = resolve;
-      script.onerror = () => reject(
-        new Error("联机组件加载失败，请检查网络")
-      );
-      document.head.appendChild(script);
-    });
-  }
+  ["画画猜词","✏️","休闲","quick"],
+  ["你画我猜","🖍️","休闲","quick"],
+  ["猜谜语","💡","休闲","quiz"],
+  ["单词挑战","🔤","休闲","typing"],
+  ["数学竞速","➗","休闲","math"],
 
-  function render() {
-    board.innerHTML = "";
+  ["海战棋","🚢","策略","quick"],
+  ["井字连线","❎","策略","tic"],
+  ["五子连珠","🔵","策略","gomoku"],
+  ["坦克对战","🛡️","策略","score"],
+  ["迷宫竞速","🌀","策略","reaction"],
 
-    game.cells.forEach((value, index) => {
-      const cell = document.createElement("button");
-      cell.className = "duo-cell";
-      cell.textContent = value;
-      cell.onclick = () => play(index);
-      board.appendChild(cell);
-    });
+  ["骰子大战","🎲","趣味","dice"],
+  ["幸运转盘","🎡","趣味","dice"],
+  ["数字比大小","🔢","趣味","guess"],
+  ["真假判断","🤔","趣味","quiz"],
+  ["记忆顺序","🧠","趣味","memory"],
 
-    if (game.winner) {
-      turnInfo.textContent =
-        game.winner === "平局" ? "平局！" : game.winner + " 获胜！";
-    } else {
-      turnInfo.textContent =
-        "当前回合：" + game.turn +
-        "（你是 " + (role === "host" ? "X" : "O") + "）";
-    }
-  }
+  ["跳跃挑战","🦘","动作","reaction"],
+  ["躲避障碍","🚧","动作","reaction"],
+  ["接金币","🪙","动作","click"],
+  ["打砖块","🧱","动作","click"],
+  ["双人赛车","🏎️","动作","score"],
+  ["射击靶场","🎯","动作","click"]
+].map((g,i)=>({
+  id:i+1,
+  name:g[0],
+  icon:g[1],
+  category:g[2],
+  type:g[3]
+}));
 
-  function checkWinner(cells) {
-    const lines = [
-      [0,1,2],[3,4,5],[6,7,8],
-      [0,3,6],[1,4,7],[2,5,8],
-      [0,4,8],[2,4,6]
-    ];
+let activeCategory = "全部";
+let searchText = "";
+let currentGame = null;
+let soundOn = true;
+let roomChannel = null;
+let roomCode = "";
+let mySymbol = "X";
+let onlineBoard = Array(9).fill("");
+let onlineTurn = "X";
+let onlineOver = false;
 
-    for (const line of lines) {
-      const [a,b,c] = line;
-      if (cells[a] && cells[a] === cells[b] &&
-          cells[a] === cells[c]) return cells[a];
-    }
+let stats = JSON.parse(localStorage.getItem("duo_stats") || '{"played":0,"wins":0}');
+let favorites = JSON.parse(localStorage.getItem("duo_favorites") || "[]");
 
-    return cells.every(Boolean) ? "平局" : "";
-  }
-
-  async function sendGame() {
-    if (!channel) return;
-
-    await channel.send({
-      type: "broadcast",
-      event: "game_state",
-      payload: game
-    });
-  }
-
-  async function play(index) {
-    if (!channel || game.winner || game.cells[index]) return;
-
-    const mySymbol = role === "host" ? "X" : "O";
-    if (game.turn !== mySymbol) return;
-
-    game.cells[index] = mySymbol;
-    game.winner = checkWinner(game.cells);
-
-    if (!game.winner) {
-      game.turn = mySymbol === "X" ? "O" : "X";
-    }
-
-    render();
-    await sendGame();
-  }
-
-  async function connectRoom(roomCode, myRole) {
-    try {
-      if (SUPABASE_URL.includes("在这里") ||
-          SUPABASE_KEY.includes("在这里")) {
-        alert("请先填写 Supabase 项目网址和 Publishable key。");
-        return;
-      }
-
-      status.textContent = "正在连接……";
-      role = myRole;
-      room = roomCode;
-
-      if (channel) {
-        await supabaseClient.removeChannel(channel);
-        channel = null;
-      }
-
-      await loadSDK();
-
-      supabaseClient = window.supabase.createClient(
-        SUPABASE_URL,
-        SUPABASE_KEY
-      );
-
-      channel = supabaseClient.channel("duoplay-room-" + room, {
-        config: {
-          broadcast: { self: false }
-        }
-      });
-
-      channel
-        .on("broadcast", { event: "game_state" }, message => {
-          if (message.payload) {
-            game = message.payload;
-            render();
-          }
-        })
-        .on("broadcast", { event: "hello" }, async () => {
-          if (role === "host") await sendGame();
-        })
-        .subscribe(async state => {
-          if (state === "SUBSCRIBED") {
-            status.textContent = "🟢 已连接，等待好友进入";
-            roomInfo.textContent =
-              "房间号：" + room + "（点击复制）";
-            roomInfo.style.cursor = "pointer";
-            roomInfo.onclick = () => {
-              if (navigator.clipboard) {
-                navigator.clipboard.writeText(room);
-                status.textContent = "房间号已复制，发给好友即可";
-              }
-            };
-
-            if (role === "guest") {
-              await channel.send({
-                type: "broadcast",
-                event: "hello",
-                payload: { joined: true }
-              });
-            }
-          } else if (state === "CHANNEL_ERROR" ||
-                     state === "TIMED_OUT") {
-            status.textContent = "连接失败，请检查项目网址和密钥";
-          }
-        });
-
-      render();
-    } catch (error) {
-      status.textContent = "出错：" + error.message;
-    }
-  }
-
-  document.getElementById("duo-online-btn").onclick = () => {
-    panel.style.display = "block";
-  };
-
-  document.getElementById("duo-online-close").onclick = () => {
-    panel.style.display = "none";
-  };
-
-  document.getElementById("duo-create").onclick = () => {
-    const bytes = new Uint8Array(4);
-    crypto.getRandomValues(bytes);
-    const code = Array.from(bytes)
-      .map(x => x.toString(16).padStart(2, "0"))
-      .join("")
-      .toUpperCase();
-
-    game = {
-      cells: Array(9).fill(""),
-      turn: "X",
-      winner: ""
-    };
-
-    connectRoom(code, "host");
-  };
-
-  document.getElementById("duo-join").onclick = () => {
-    const code = document.getElementById("duo-room-input")
-      .value.trim().toUpperCase();
-
-    if (!/^[A-F0-9]{8}$/.test(code)) {
-      alert("请输入正确的8位房间号");
-      return;
-    }
-
-    game = {
-      cells: Array(9).fill(""),
-      turn: "X",
-      winner: ""
-    };
-
-    connectRoom(code, "guest");
-  };
-
-  document.getElementById("duo-reset").onclick = async () => {
-    if (role !== "host") {
-      alert("请房主重新开始游戏");
-      return;
-    }
-
-    game = {
-      cells: Array(9).fill(""),
-      turn: "X",
-      winner: ""
-    };
-
-    render();
-    await sendGame();
-  };
-})();
-
-/* DUO PLAY V3.0 - 游戏体验升级 */
-
-const DuoStats = {
-  get() {
-    try {
-      return JSON.parse(localStorage.getItem("duo-stats") || '{"games":0,"wins":0}');
-    } catch {
-      return {games:0,wins:0};
-    }
-  },
-
-  save(win=false) {
-    const s=this.get();
-    s.games++;
-    if(win) s.wins++;
-    localStorage.setItem("duo-stats",JSON.stringify(s));
-  },
-
-  show() {
-    const s=this.get();
-    alert(
-      "DUO PLAY 游戏统计\n\n"+
-      "完成对局："+s.games+"\n"+
-      "获胜次数："+s.wins
-    );
-  }
-};
-
-/* 游戏音效 */
-const DuoSound = {
-  play(type="click") {
-    try {
-      const ctx=new (window.AudioContext||window.webkitAudioContext)();
-      const osc=ctx.createOscillator();
-      const gain=ctx.createGain();
-      const tones={click:440,win:880,lose:220};
-      osc.frequency.value=tones[type]||440;
-      osc.type="sine";
-      gain.gain.setValueAtTime(.08,ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.2);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime+.2);
-      osc.onended=()=>ctx.close();
-    } catch(e) {}
-  }
-};
-
-/* 全局游戏快捷功能 */
-function duoBackToGames() {
-  modal.classList.remove("show");
+function saveStats(){
+  localStorage.setItem("duo_stats",JSON.stringify(stats));
+  $("played-count").textContent = stats.played;
+  $("win-count").textContent = stats.wins;
 }
 
-function duoShare() {
-  if(navigator.share) {
-    navigator.share({
-      title:"DUO PLAY",
-      text:"来和我一起玩双人游戏！",
-      url:location.href
-    }).catch(()=>{});
-  } else {
-    alert(location.href);
-  }
+function toast(message){
+  const el=$("toast");
+  el.textContent=message;
+  el.classList.add("show");
+  clearTimeout(window.duoToastTimer);
+  window.duoToastTimer=setTimeout(()=>el.classList.remove("show"),2300);
 }
-
-/* 增加统计入口 */
-document.getElementById("profile-nav").onclick=()=>{
-  DuoStats.show();
-};
-
-/* 增加页面返回顶部功能 */
-window.addEventListener("keydown",e=>{
-  if(e.key==="Escape") duoBackToGames();
-});
-
-/* 游戏点击音效 */
-document.addEventListener("click",e=>{
-  if(e.target.closest(".game-action,.primary-btn,.category")) {
-    DuoSound.play("click");
-  }
-});
-
-/* ==================================
-   DUO PLAY V2.0
-   50款游戏大厅 + 首批10款双人游戏
-   ================================== */
-
-const games = [
-["五子棋","⚫","棋类"],["象棋","🏯","棋类"],
-["国际象棋","♜","棋类"],["围棋","⚪","棋类"],
-["跳棋","🔵","棋类"],["军棋","🎖️","棋类"],
-["黑白棋","⚪","棋类"],["井字棋","❎","棋类"],
-["四子棋","🔴","棋类"],["六子棋","♟","棋类"],
-["手速挑战","⚡","反应"],["颜色反应","🎨","反应"],
-["数字记忆","🔢","反应"],["打地鼠","🐹","反应"],
-["快速点击","👆","反应"],["找不同","🔍","反应"],
-["眼力挑战","👀","反应"],["反应测试","⏱️","反应"],
-["记忆翻牌","🃏","反应"],["真假判断","❓","反应"],
-["双人桌球","🎱","运动"],["双人冰球","🏒","运动"],
-["乒乓球","🏓","运动"],["保龄球","🎳","运动"],
-["弹球","🟣","运动"],["投篮比赛","🏀","运动"],
-["射箭比赛","🏹","运动"],["高尔夫","⛳","运动"],
-["赛车竞速","🏎️","运动"],["平衡挑战","🤹","运动"],
-["数独竞速","🔢","益智"],["连连看","🔗","益智"],
-["消消乐","💎","益智"],["拼图比赛","🧩","益智"],
-["数字2048","🔲","益智"],["迷宫挑战","🌀","益智"],
-["华容道","🚗","益智"],["记忆配对","🧠","益智"],
-["图形拼接","🔷","益智"],["找规律","🔮","益智"],
-["石头剪刀布","✊","趣味"],["双人贪吃蛇","🐍","趣味"],
-["坦克对战","🛡️","趣味"],["飞机大战","✈️","趣味"],
-["迷你足球","⚽","趣味"],["迷你篮球","🏀","趣味"],
-["弹射对战","🎯","趣味"],["躲避球","🔵","趣味"],
-["跳跃竞速","🦘","趣味"],["生存挑战","🔥","趣味"]
-];
-
-const playable = [
-"五子棋","井字棋","石头剪刀布","四子棋",
-"记忆翻牌","反应测试","国际象棋","象棋",
-"双人桌球","乒乓球"
-];
-
-let category = "全部";
-let search = "";
-let favorites = JSON.parse(localStorage.getItem("duo-favorites") || "[]");
-
-const grid = document.getElementById("game-grid");
-const count = document.getElementById("result-count");
-const modal = document.getElementById("game-modal");
-const content = document.getElementById("game-content");
 
 function renderGames(){
-  let list = games.map(g=>({name:g[0],emoji:g[1],type:g[2]}));
+  const grid=$("game-grid");
+  if(!grid)return;
 
-  if(category==="收藏"){
-    list=list.filter(g=>favorites.includes(g.name));
-  }else if(category!=="全部"){
-    list=list.filter(g=>g.type===category);
+  let list=gameList.filter(g=>{
+    const categoryOK=activeCategory==="全部" ||
+      (activeCategory==="收藏" ? favorites.includes(g.id) : g.category===activeCategory);
+    const searchOK=g.name.toLowerCase().includes(searchText.toLowerCase());
+    return categoryOK&&searchOK;
+  });
+
+  $("result-count").textContent=list.length+" 款游戏";
+
+  if(!list.length){
+    grid.innerHTML='<div class="empty-state">没有找到游戏，换个关键词试试。</div>';
+    return;
   }
-
-  if(search){
-    list=list.filter(g=>g.name.includes(search));
-  }
-
-  count.textContent=list.length+" 款游戏";
 
   grid.innerHTML=list.map(g=>`
-    <div class="game-card" onclick="openGame('${g.name}')">
-      <button class="favorite ${favorites.includes(g.name)?"on":""}"
-        onclick="toggleFavorite(event,'${g.name}')">
-        ${favorites.includes(g.name)?"♥":"♡"}
+    <article class="game-card">
+      <button class="favorite ${favorites.includes(g.id)?"active":""}"
+        data-fav="${g.id}" aria-label="收藏">
+        ${favorites.includes(g.id)?"♥":"♡"}
       </button>
-      <div class="game-art">${g.emoji}</div>
-      <div class="game-name">${g.name}</div>
-      <div class="game-meta">${g.type} · 双人游戏</div>
-      <span class="play-tag">
-        ${playable.includes(g.name)?"立即开始":"即将开放"}
-      </span>
-    </div>
+      <div class="game-art">${g.icon}</div>
+      <h3 class="game-name">${g.name}</h3>
+      <div class="game-meta">${g.category} · 双人挑战</div>
+      <span class="play-tag">DUO PLAY</span>
+      <button class="game-action" data-play="${g.id}">开始游戏 →</button>
+    </article>
   `).join("");
 
-  if(!list.length) grid.innerHTML="<p>没有找到游戏</p>";
+  grid.querySelectorAll("[data-play]").forEach(btn=>{
+    btn.addEventListener("click",()=>openGame(Number(btn.dataset.play)));
+  });
+
+  grid.querySelectorAll("[data-fav]").forEach(btn=>{
+    btn.addEventListener("click",()=>{
+      const id=Number(btn.dataset.fav);
+      favorites=favorites.includes(id)
+        ? favorites.filter(x=>x!==id)
+        : [...favorites,id];
+      localStorage.setItem("duo_favorites",JSON.stringify(favorites));
+      renderGames();
+      toast(favorites.includes(id)?"已加入收藏":"已取消收藏");
+    });
+  });
 }
 
-function toggleFavorite(e,name){
-  e.stopPropagation();
-  favorites=favorites.includes(name)
-    ?favorites.filter(x=>x!==name)
-    :[...favorites,name];
-  localStorage.setItem("duo-favorites",JSON.stringify(favorites));
+function setCategory(category){
+  activeCategory=category;
+  document.querySelectorAll(".category").forEach(btn=>{
+    btn.classList.toggle("active",btn.dataset.category===category);
+  });
   renderGames();
 }
-
-document.getElementById("search").addEventListener("input",e=>{
-  search=e.target.value.trim();
-  renderGames();
-});
 
 document.querySelectorAll(".category").forEach(btn=>{
-  btn.addEventListener("click",()=>{
-    document.querySelectorAll(".category").forEach(b=>b.classList.remove("active"));
-    btn.classList.add("active");
-    category=btn.dataset.category;
-    renderGames();
-  });
+  btn.addEventListener("click",()=>setCategory(btn.dataset.category));
 });
 
-document.getElementById("close-modal").onclick=()=>{
-  modal.classList.remove("show");
-};
-
-modal.addEventListener("click",e=>{
-  if(e.target===modal) modal.classList.remove("show");
+$("search").addEventListener("input",e=>{
+  searchText=e.target.value.trim();
+  renderGames();
 });
 
-function openGame(name){
-  modal.classList.add("show");
-
-  const map={
-    "五子棋":gomoku,
-    "井字棋":ticTacToe,
-    "石头剪刀布":rps,
-    "四子棋":connect4,
-    "记忆翻牌":memory,
-    "反应测试":reaction,
-    "国际象棋":chess,
-    "象棋":xiangqi,
-    "双人桌球":pool,
-    "乒乓球":pingpong
-  };
-
-  if(map[name]) map[name]();
-  else content.innerHTML=`
-    <h2 style="text-align:center">🎮 ${name}</h2>
-    <p style="text-align:center;color:#aaa">这款游戏将在后续版本开放。</p>`;
+function openModal(){
+  $("game-modal").classList.add("show");
+  $("game-modal").setAttribute("aria-hidden","false");
 }
 
-function shell(title,description,html){
-  content.innerHTML=`
-    <h2 style="text-align:center">${title}</h2>
-    <p style="text-align:center;color:#aaa;font-size:12px">${description}</p>
-    ${html}
+function closeModal(){
+  $("game-modal").classList.remove("show");
+  $("game-modal").setAttribute("aria-hidden","true");
+  if(roomChannel){
+    roomChannel.unsubscribe();
+    roomChannel=null;
+  }
+}
+
+$("close-modal").addEventListener("click",closeModal);
+$("game-modal").addEventListener("click",e=>{
+  if(e.target===$("game-modal"))closeModal();
+});
+
+function gameHeader(game,subtitle="双人游戏"){
+  return `
+    <div class="eyebrow">DUO PLAY GAME</div>
+    <h2>${game.icon} ${game.name}</h2>
+    <p class="game-meta">${subtitle}</p>
   `;
 }
 
-function button(text,fn){
-  const b=document.createElement("button");
-  b.className="game-action";
-  b.textContent=text;
-  b.onclick=fn;
-  return b;
+function openGame(id){
+  const game=gameList.find(g=>g.id===id);
+  if(!game)return;
+  currentGame=game;
+  openModal();
+
+  if(game.type==="tic")return renderTic(game);
+  if(game.type==="gomoku")return renderGomoku(game);
+  if(game.type==="memory")return renderMemory(game);
+  if(game.type==="guess")return renderGuess(game);
+  if(game.type==="rps")return renderRPS(game);
+  if(game.type==="reaction")return renderReaction(game);
+  if(game.type==="click")return renderClick(game);
+  if(game.type==="typing")return renderTyping(game);
+  if(game.type==="math")return renderMath(game);
+  if(game.type==="dice")return renderDice(game);
+  if(game.type==="quiz")return renderQuiz(game);
+  if(game.type==="connect")return renderConnect(game);
+  if(game.type==="score")return renderScore(game);
+  renderReaction(game);
 }
 
-function status(text){
-  const el=document.getElementById("game-status");
-  if(el) el.textContent=text;
+function finishGame(win){
+  stats.played++;
+  if(win)stats.wins++;
+  saveStats();
 }
 
-/* 1. 井字棋 */
+function gameButton(text,fn){
+  return `<button class="action-btn" id="game-action">${text}</button>`;
+}
 
-function ticTacToe(){
+/* 井字棋 */
+
+function renderTic(game){
   let board=Array(9).fill("");
-  let player="X",done=false;
+  let turn="X";
+  let over=false;
 
-  shell("❎ 井字棋","玩家1和玩家2轮流落子",`
-    <h3 id="game-status" style="text-align:center">玩家1回合</h3>
-    <div class="game-board">
-      ${board.map((_,i)=>`<button class="cell" data-i="${i}"></button>`).join("")}
-    </div>
-    <div id="restart" style="text-align:center"></div>
-  `);
+  function draw(message="轮到 X"){
+    $("game-content").innerHTML=`
+      ${gameHeader(game,"两人轮流下棋")}
+      <div class="game-status">${message}</div>
+      <div class="game-board" style="grid-template-columns:repeat(3,1fr)">
+        ${board.map((v,i)=>`<button class="cell" data-cell="${i}">${v}</button>`).join("")}
+      </div>
+      <div class="game-control">${gameButton("重新开始",start)}</div>
+    `;
+    document.querySelectorAll("[data-cell]").forEach(b=>{
+      b.addEventListener("click",()=>move(Number(b.dataset.cell)));
+    });
+  }
 
-  const wins=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  function winner(){
+    const lines=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+    return lines.find(line=>board[line[0]]&&line.every(i=>board[i]===board[line[0]]));
+  }
 
-  function reset(){ticTacToe();}
+  function move(i){
+    if(over||board[i])return;
+    board[i]=turn;
+    const win=winner();
+    if(win){
+      over=true;
+      draw(turn+" 获胜！");
+      finishGame(turn==="X");
+      return;
+    }
+    if(board.every(Boolean)){
+      over=true;
+      draw("平局！");
+      finishGame(false);
+      return;
+    }
+    turn=turn==="X"?"O":"X";
+    draw("轮到 "+turn);
+  }
 
-  document.querySelectorAll(".cell").forEach(b=>{
-    b.onclick=()=>{
-      const i=Number(b.dataset.i);
-      if(done||board[i])return;
-
-      board[i]=player;
-      b.textContent=player;
-      b.style.color=player==="X"?"#b89aff":"#70d9ff";
-
-      if(wins.some(line=>line.every(x=>board[x]===player))){
-        done=true;
-        status("🎉 玩家"+(player==="X"?1:2)+"获胜！");
-      }else if(board.every(Boolean)){
-        done=true;
-        status("平局！");
-      }else{
-        player=player==="X"?"O":"X";
-        status("玩家"+(player==="X"?1:2)+"回合");
-      }
-    };
-  });
-
-  document.getElementById("restart").append(button("重新开始",reset));
+  function start(){
+    board=Array(9).fill("");
+    turn="X";
+    over=false;
+    draw();
+  }
+  start();
 }
 
-/* 2. 五子棋 */
+/* 五子棋 */
 
-function gomoku(){
-  let board=Array(225).fill(0),turn=1,done=false;
+function renderGomoku(game){
+  let board=Array(225).fill("");
+  let turn="●";
+  let over=false;
 
-  shell("⚫ 五子棋","黑棋和白棋轮流落子，先连成五子获胜",`
-    <h3 id="game-status" style="text-align:center">黑棋先行</h3>
-    <div id="gomoku-board" style="display:grid;grid-template-columns:repeat(15,1fr);gap:1px;background:#a58b65;padding:4px">
-      ${board.map((_,i)=>`<button data-pos="${i}" style="aspect-ratio:1;min-width:0;padding:0;border:0;background:#dfbd84;color:#111;font-size:clamp(8px,3vw,17px)"></button>`).join("")}
-    </div>
-    <div id="restart" style="text-align:center"></div>
-  `);
+  function draw(message="黑棋先手"){
+    $("game-content").innerHTML=`
+      ${gameHeader(game,"15×15 五子棋 · 两人轮流")}
+      <div class="game-status">${message}</div>
+      <div class="game-board" style="grid-template-columns:repeat(15,minmax(0,1fr));gap:2px">
+        ${board.map((v,i)=>`<button data-g="${i}" style="aspect-ratio:1;border:0;border-radius:50%;background:${v==="●"?"#111":v==="○"?"#eee":"#b99b70"};min-width:0;padding:0"></button>`).join("")}
+      </div>
+      <div class="game-control">${gameButton("重新开始",start)}</div>
+    `;
+    document.querySelectorAll("[data-g]").forEach(b=>b.addEventListener("click",()=>move(+b.dataset.g)));
+  }
 
-  function win(i){
+  function check(i){
     const x=i%15,y=Math.floor(i/15);
     for(const [dx,dy] of [[1,0],[0,1],[1,1],[1,-1]]){
-      let n=1;
-      for(const d of [-1,1]){
-        let a=x,b=y;
-        while(true){
-          a+=dx*d;b+=dy*d;
-          if(a<0||a>=15||b<0||b>=15||board[b*15+a]!==turn)break;
-          n++;
+      let count=1;
+      for(const sign of [-1,1]){
+        let a=x+dx*sign,b=y+dy*sign;
+        while(a>=0&&a<15&&b>=0&&b<15&&board[b*15+a]===turn){
+          count++;a+=dx*sign;b+=dy*sign;
         }
       }
-      if(n>=5)return true;
+      if(count>=5)return true;
     }
     return false;
   }
 
-  document.querySelectorAll("[data-pos]").forEach(b=>{
-    b.onclick=()=>{
-      const i=Number(b.dataset.pos);
-      if(done||board[i])return;
-      board[i]=turn;
-      b.textContent=turn===1?"●":"○";
-      b.style.color=turn===1?"#111":"#fff";
+  function move(i){
+    if(over||board[i])return;
+    board[i]=turn;
+    if(check(i)){
+      over=true;
+      draw(turn+" 获胜！");
+      finishGame(turn==="●");
+      return;
+    }
+    turn=turn==="●"?"○":"●";
+    draw("轮到 "+turn);
+  }
 
-      if(win(i)){
-        done=true;
-        status(turn===1?"🎉 黑棋获胜！":"🎉 白棋获胜！");
-      }else if(board.every(Boolean)){
-        done=true;status("平局！");
+  function start(){
+    board=Array(225).fill("");
+    turn="●";over=false;draw();
+  }
+  start();
+}
+
+/* 记忆翻牌 */
+
+function renderMemory(game){
+  let values=[];
+  let opened=[];
+  let matched=[];
+  let moves=0;
+
+  function start(){
+    values=["🍎","🍌","🍇","🍓","🍒","🍉","🍎","🍌","🍇","🍓","🍒","🍉"]
+      .sort(()=>Math.random()-.5);
+    opened=[];matched=[];moves=0;draw();
+  }
+
+  function draw(){
+    $("game-content").innerHTML=`
+      ${gameHeader(game,"找出所有相同的图案")}
+      <div class="game-status">翻牌次数：${moves} · 已配对：${matched.length/2}/6</div>
+      <div class="game-board" style="grid-template-columns:repeat(3,1fr)">
+        ${values.map((v,i)=>`<button class="cell" data-m="${i}">${matched.includes(i)||opened.includes(i)?v:"❔"}</button>`).join("")}
+      </div>
+      <div class="game-control">${gameButton("重新开始",start)}</div>
+    `;
+    document.querySelectorAll("[data-m]").forEach(b=>b.addEventListener("click",()=>flip(+b.dataset.m)));
+  }
+
+  function flip(i){
+    if(opened.length>=2||opened.includes(i)||matched.includes(i))return;
+    opened.push(i);
+    if(opened.length===2){
+      moves++;
+      if(values[opened[0]]===values[opened[1]]){
+        matched.push(...opened);opened=[];
+        if(matched.length===12){
+          draw("恭喜！全部配对成功！");
+          finishGame(true);
+          return;
+        }
+        draw();
       }else{
-        turn=3-turn;
-        status(turn===1?"黑棋回合":"白棋回合");
+        draw();
+        setTimeout(()=>{opened=[];draw();},700);
+      }
+    }else draw();
+  }
+  start();
+}
+
+/* 猜数字 */
+
+function renderGuess(game){
+  let answer=Math.floor(Math.random()*100)+1;
+  let attempts=0;
+  $("game-content").innerHTML=`
+    ${gameHeader(game,"猜出 1 到 100 的数字")}
+    <div class="game-status" id="guess-status">数字已经生成，开始猜吧！</div>
+    <input id="guess-input" type="number" min="1" max="100" placeholder="输入数字"
+      style="width:100%;padding:14px;margin-top:15px;border-radius:12px;background:#252c43;color:white;border:1px solid #555">
+    <div class="game-control"><button class="action-btn" id="guess-submit">提交答案</button><button class="action-btn" id="guess-reset">重新开始</button></div>
+  `;
+  $("guess-submit").onclick=()=>{
+    const n=Number($("guess-input").value);
+    if(!n||n<1||n>100)return toast("请输入1到100之间的数字");
+    attempts++;
+    if(n===answer){
+      $("guess-status").textContent="猜对了！一共用了 "+attempts+" 次。";
+      finishGame(true);
+    }else $("guess-status").textContent=n<answer?"太小了，再大一点！":"太大了，再小一点！";
+  };
+  $("guess-reset").onclick=()=>renderGuess(game);
+}
+
+/* 石头剪刀布 */
+
+function renderRPS(game){
+  let score=0;
+  let other=0;
+  const choices=["石头","剪刀","布"];
+  const icons=["✊","✌️","✋"];
+
+  $("game-content").innerHTML=`
+    ${gameHeader(game,"选择你的出拳")}
+    <div class="game-status" id="rps-status">你和电脑进行5轮挑战</div>
+    <h3 id="rps-score" style="text-align:center">你 0 : 0 对手</h3>
+    <div class="game-control">
+      ${choices.map((c,i)=>`<button class="action-btn" data-rps="${i}" style="font-size:23px">${icons[i]}<br>${c}</button>`).join("")}
+    </div>
+    <div class="game-control">${gameButton("重新开始",()=>renderRPS(game))}</div>
+  `;
+
+  let rounds=0;
+  document.querySelectorAll("[data-rps]").forEach(b=>{
+    b.onclick=()=>{
+      if(rounds>=5)return;
+      const a=Number(b.dataset.rps);
+      const c=Math.floor(Math.random()*3);
+      rounds++;
+      let result=a===c?"平局":(a-c+3)%3===1?"你赢了":"对手赢了";
+      if(result==="你赢了")score++;
+      if(result==="对手赢了")other++;
+      $("rps-status").textContent="你出"+choices[a]+"，对手出"+choices[c]+"："+result;
+      $("rps-score").textContent=`你 ${score} : ${other} 对手`;
+      if(rounds===5){
+        $("rps-status").textContent=score>other?"你赢得本场挑战！":score===other?"本场平局！":"对手获胜！";
+        finishGame(score>other);
       }
     };
   });
-
-  document.getElementById("restart").append(button("重新开始",gomoku));
 }
 
-/* 3. 石头剪刀布 */
+/* 反应挑战 */
 
-function rps(){
-  let score=[0,0],first=null,turn=0;
-  const choices=["✊","✌️","🖐️"];
-  const names=["石头","剪刀","布"];
+function renderReaction(game){
+  let started=false;
+  let ready=false;
+  let startTime=0;
+  let timer=null;
 
-  shell("✊ 石头剪刀布","双方轮流选择，不让对方看到自己的选择",`
-    <h3 id="game-status" style="text-align:center">玩家1选择</h3>
-    <h2 id="score" style="text-align:center">0 : 0</h2>
-    <div id="choices" style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap"></div>
-    <p id="rps-result" style="text-align:center"></p>
-    <div id="restart" style="text-align:center"></div>
-  `);
+  $("game-content").innerHTML=`
+    ${gameHeader(game,"等待绿色信号，出现后立即点击")}
+    <button id="reaction-pad" style="width:100%;height:210px;border:0;border-radius:20px;background:#343b53;font-size:23px;font-weight:900;margin:15px 0">点击开始</button>
+    <div class="game-status" id="reaction-result">准备好了吗？</div>
+  `;
 
-  function draw(){
-    const box=document.getElementById("choices");
-    box.innerHTML="";
-    choices.forEach((c,i)=>{
-      const b=button(c+" "+names[i],()=>choose(i));
-      b.style.fontSize="15px";
-      box.append(b);
-    });
-  }
-
-  function choose(i){
-    if(turn===0){
-      first=i;turn=1;
-      status("玩家1已选择，请把手机交给玩家2");
-      document.getElementById("choices").innerHTML="";
-      document.getElementById("choices").append(button("玩家2准备好了，开始选择",draw));
-    }else{
-      const result=(i-first+3)%3;
-      let msg=result===0?"平局":result===1?"玩家1获胜":"玩家2获胜";
-      if(result===1)score[0]++;
-      if(result===2)score[1]++;
-      document.getElementById("score").textContent=score.join(" : ");
-      document.getElementById("rps-result").textContent=
-        names[first]+" VS "+names[i]+"，"+msg;
-      turn=0;first=null;
-      status("下一局：玩家1选择");
-      document.getElementById("choices").innerHTML="";
-      document.getElementById("choices").append(button("开始下一局",draw));
+  $("reaction-pad").onclick=()=>{
+    const pad=$("reaction-pad");
+    if(!started){
+      started=true;ready=false;
+      pad.textContent="等待绿色信号……";
+      pad.style.background="#a14c67";
+      $("reaction-result").textContent="不要提前点击！";
+      timer=setTimeout(()=>{
+        ready=true;startTime=Date.now();
+        pad.textContent="现在点击！";
+        pad.style.background="#218b69";
+      },1000+Math.random()*3000);
+      return;
     }
-  }
-
-  draw();
-  document.getElementById("restart").append(button("清零比分",rps));
+    if(!ready){
+      clearTimeout(timer);
+      started=false;
+      pad.textContent="太早了！再试一次";
+      $("reaction-result").textContent="抢跑了，重新开始吧。";
+      pad.style.background="#a14c67";
+      return;
+    }
+    const ms=Date.now()-startTime;
+    started=false;ready=false;
+    pad.textContent="再来一次";
+    pad.style.background="#343b53";
+    $("reaction-result").textContent="你的反应时间："+ms+" 毫秒";
+    finishGame(ms<350);
+  };
 }
 
-/* 4. 四子棋 */
+/* 点击挑战 */
 
-function connect4(){
-  let board=Array(42).fill(0),turn=1,done=false;
+function renderClick(game){
+  let count=0;
+  let time=10;
+  let running=false;
+  let interval=null;
 
-  shell("🔴 四子棋","选择列，让自己的棋子先连成四个",`
-    <h3 id="game-status" style="text-align:center">红棋先行</h3>
-    <div id="c4" style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;background:#2458a5;padding:7px;border-radius:12px">
-      ${board.map((_,i)=>`<button data-c4="${i}" style="aspect-ratio:1;border:0;border-radius:50%;background:#e8e8f2;padding:0;font-size:20px"></button>`).join("")}
+  $("game-content").innerHTML=`
+    ${gameHeader(game,"10秒内尽可能多点击")}
+    <div class="game-status" id="click-time">剩余时间：10秒</div>
+    <button id="click-pad" style="width:100%;height:190px;border:0;border-radius:20px;background:linear-gradient(135deg,#7058d8,#b65da9);font-size:35px;font-weight:900;margin:15px 0">开始</button>
+    <h2 style="text-align:center" id="click-count">0</h2>
+  `;
+
+  $("click-pad").onclick=()=>{
+    if(!running){
+      count=0;time=10;running=true;
+      $("click-pad").textContent="点击！";
+      interval=setInterval(()=>{
+        time--;
+        $("click-time").textContent="剩余时间："+time+"秒";
+        if(time<=0){
+          clearInterval(interval);running=false;
+          $("click-pad").textContent="再玩一次";
+          finishGame(count>=30);
+          toast("本轮点击："+count+" 次");
+        }
+      },1000);
+    }else{
+      count++;
+      $("click-count").textContent=count;
+    }
+  };
+}
+
+/* 打字挑战 */
+
+function renderTyping(game){
+  const words=["apple","friend","happy","game","hello","water","music","today","smile","play"];
+  const word=words[Math.floor(Math.random()*words.length)];
+  $("game-content").innerHTML=`
+    ${gameHeader(game,"正确输入下面的英文单词")}
+    <h1 style="text-align:center;font-size:42px;color:#c4aaff">${word}</h1>
+    <input id="typing-input" placeholder="输入英文单词" autocapitalize="off"
+      style="width:100%;padding:14px;border-radius:12px;background:#252c43;color:white;border:1px solid #555">
+    <div class="game-control"><button id="typing-submit" class="action-btn">提交</button></div>
+    <div id="typing-result" class="game-status">准备开始</div>
+  `;
+  $("typing-submit").onclick=()=>{
+    const ok=$("typing-input").value.trim().toLowerCase()===word;
+    $("typing-result").textContent=ok?"正确！挑战成功！":"不正确，再试一次。";
+    if(ok)finishGame(true);
+  };
+}
+
+/* 数学竞速 */
+
+function renderMath(game){
+  const a=Math.floor(Math.random()*30)+1;
+  const b=Math.floor(Math.random()*30)+1;
+  const answer=a+b;
+  $("game-content").innerHTML=`
+    ${gameHeader(game,"计算下面的数学题")}
+    <h1 style="text-align:center;font-size:44px">${a} + ${b} = ?</h1>
+    <input id="math-input" type="number" placeholder="输入答案"
+      style="width:100%;padding:14px;border-radius:12px;background:#252c43;color:white;border:1px solid #555">
+    <div class="game-control"><button class="action-btn" id="math-submit">提交答案</button></div>
+    <div class="game-status" id="math-result">答对即可过关</div>
+  `;
+  $("math-submit").onclick=()=>{
+    const ok=Number($("math-input").value)===answer;
+    $("math-result").textContent=ok?"回答正确！":"再算一次吧。";
+    if(ok)finishGame(true);
+  };
+}
+
+/* 骰子大战 */
+
+function renderDice(game){
+  $("game-content").innerHTML=`
+    ${gameHeader(game,"双方各掷一次骰子")}
+    <div style="display:flex;justify-content:space-around;text-align:center;margin:30px 0">
+      <div><h3>你</h3><div id="dice-a" style="font-size:65px">🎲</div></div>
+      <div><h3>对手</h3><div id="dice-b" style="font-size:65px">🎲</div></div>
     </div>
-    <div id="restart" style="text-align:center"></div>
-  `);
+    <div id="dice-result" class="game-status">点击下方按钮开始</div>
+    <div class="game-control"><button class="action-btn" id="dice-roll">掷骰子</button></div>
+  `;
+  $("dice-roll").onclick=()=>{
+    const a=Math.ceil(Math.random()*6);
+    const b=Math.ceil(Math.random()*6);
+    $("dice-a").textContent=["⚀","⚁","⚂","⚃","⚄","⚅"][a-1];
+    $("dice-b").textContent=["⚀","⚁","⚂","⚃","⚄","⚅"][b-1];
+    $("dice-result").textContent=a>b?"你赢了！":a===b?"平局！":"对手赢了！";
+    finishGame(a>b);
+  };
+}
 
-  function won(i){
-    const x=i%7,y=Math.floor(i/7);
-    for(const [dx,dy] of [[1,0],[0,1],[1,1],[1,-1]]){
+/* 猜谜语 */
+
+function renderQuiz(game){
+  const questions=[
+    ["什么东西越洗越脏？","水"],
+    ["什么门永远关不上？","球门"],
+    ["什么东西有头无脚？","针"],
+    ["什么东西天天走，却永远走不到？","时间"]
+  ];
+  const q=questions[Math.floor(Math.random()*questions.length)];
+  $("game-content").innerHTML=`
+    ${gameHeader(game,"猜谜语")}
+    <h3 style="text-align:center;margin:30px 0">${q[0]}</h3>
+    <input id="quiz-input" placeholder="输入你的答案"
+      style="width:100%;padding:14px;border-radius:12px;background:#252c43;color:white;border:1px solid #555">
+    <div class="game-control"><button class="action-btn" id="quiz-submit">提交</button></div>
+    <div class="game-status" id="quiz-result">猜猜看！</div>
+  `;
+  $("quiz-submit").onclick=()=>{
+    const ok=$("quiz-input").value.trim()===q[1];
+    $("quiz-result").textContent=ok?"回答正确！":"答案不对，再想想。";
+    if(ok)finishGame(true);
+  };
+}
+
+/* 四子棋 */
+
+function renderConnect(game){
+  let board=Array(42).fill("");
+  let turn="🔴";
+  let over=false;
+
+  function draw(message="红方先手"){
+    $("game-content").innerHTML=`
+      ${gameHeader(game,"把四个棋子连成一条线")}
+      <div class="game-status">${message}</div>
+      <div class="game-board" style="grid-template-columns:repeat(7,1fr);gap:4px">
+        ${board.map((v,i)=>`<button data-c="${i}" class="cell" style="background:#273d68;border-radius:50%;font-size:19px">${v||" "}</button>`).join("")}
+      </div>
+      <div class="game-control">${gameButton("重新开始",start)}</div>
+    `;
+    document.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>drop(+b.dataset.c));
+  }
+
+  function drop(col){
+    if(over)return;
+    let row=-1;
+    for(let r=5;r>=0;r--){
+      if(!board[r*7+col]){row=r;break;}
+    }
+    if(row<0)return;
+    const i=row*7+col;
+    board[i]=turn;
+    if(check(row,col)){
+      over=true;draw(turn+" 获胜！");
+      finishGame(turn==="🔴");return;
+    }
+    if(board.every(Boolean)){over=true;draw("平局！");return;}
+    turn=turn==="🔴"?"🟡":"🔴";
+    draw("轮到 "+turn);
+  }
+
+  function check(r,c){
+    for(const [dr,dc] of [[0,1],[1,0],[1,1],[1,-1]]){
       let n=1;
-      for(const d of [-1,1]){
-        let a=x,b=y;
-        while(true){
-          a+=dx*d;b+=dy*d;
-          if(a<0||a>=7||b<0||b>=6||board[b*7+a]!==turn)break;
-          n++;
+      for(const s of [-1,1]){
+        let y=r+dr*s,x=c+dc*s;
+        while(y>=0&&y<6&&x>=0&&x<7&&board[y*7+x]===turn){
+          n++;y+=dr*s;x+=dc*s;
         }
       }
       if(n>=4)return true;
@@ -716,689 +664,258 @@ function connect4(){
     return false;
   }
 
-  document.querySelectorAll("[data-c4]").forEach(b=>{
-    b.onclick=()=>{
-      if(done)return;
-      const col=Number(b.dataset.c4)%7;
-      let row=-1;
-      for(let y=5;y>=0;y--){
-        if(!board[y*7+col]){row=y;break;}
-      }
-      if(row<0)return;
-      const i=row*7+col;
-      board[i]=turn;
-      const cell=document.querySelector(`[data-c4="${i}"]`);
-      cell.textContent="●";
-      cell.style.color=turn===1?"#e83e56":"#f4d94b";
-
-      if(won(i)){
-        done=true;status(turn===1?"🎉 红棋获胜！":"🎉 黄棋获胜！");
-      }else if(board.every(Boolean)){
-        done=true;status("平局！");
-      }else{
-        turn=3-turn;
-        status(turn===1?"红棋回合":"黄棋回合");
-      }
-    };
-  });
-
-  document.getElementById("restart").append(button("重新开始",connect4));
+  function start(){board=Array(42).fill("");turn="🔴";over=false;draw();}
+  start();
 }
 
-/* 5. 记忆翻牌 */
+/* 其他挑战类游戏 */
 
-function memory(){
-  let cards=[1,1,2,2,3,3,4,4,5,5,6,6];
-  cards.sort(()=>Math.random()-.5);
-  let opened=[],matched=[],turn=1,score=[0,0],lock=false;
-
-  shell("🃏 记忆翻牌","轮流翻牌，找到相同图案得1分",`
-    <h3 id="game-status" style="text-align:center">玩家1回合</h3>
-    <p id="memory-score" style="text-align:center">玩家1：0分　玩家2：0分</p>
-    <div id="memory-grid" style="display:grid;grid-template-columns:repeat(4,1fr);gap:9px">
-      ${cards.map((_,i)=>`<button data-card="${i}" style="aspect-ratio:1;border-radius:12px;border:1px solid #ffffff22;background:#51417c;color:white;font-size:28px">?</button>`).join("")}
+function renderScore(game){
+  let a=0,b=0,round=0;
+  $("game-content").innerHTML=`
+    ${gameHeader(game,"双方轮流点击，进行10轮挑战")}
+    <div class="game-status" id="score-round">第1轮 · 轮到玩家1</div>
+    <div style="display:flex;justify-content:space-around;margin:25px 0;text-align:center">
+      <div><h3>玩家1</h3><h1 id="score-a">0</h1><button class="action-btn" id="score-hit-a">得分</button></div>
+      <div><h3>玩家2</h3><h1 id="score-b">0</h1><button class="action-btn" id="score-hit-b">得分</button></div>
     </div>
-    <div id="restart" style="text-align:center"></div>
-  `);
+    <div class="game-control"><button class="action-btn" id="score-reset">重新开始</button></div>
+  `;
 
-  const symbols=["","🍎","🍋","🍇","🍉","⭐","❤️"];
-
-  function draw(){
-    document.querySelectorAll("[data-card]").forEach(b=>{
-      const i=Number(b.dataset.card);
-      b.textContent=matched.includes(i)||opened.includes(i)?symbols[cards[i]]:"?";
-      b.style.background=matched.includes(i)?"#246a54":"#51417c";
-    });
+  function hit(player){
+    if(round>=10)return;
+    if(player===1)a++;else b++;
+    round++;
+    $("score-a").textContent=a;
+    $("score-b").textContent=b;
+    if(round>=10){
+      $("score-round").textContent=a>b?"玩家1获胜！":a===b?"平局！":"玩家2获胜！";
+      finishGame(a>b);
+    }else $("score-round").textContent="第"+(round+1)+"轮 · "+(round%2===0?"玩家1":"玩家2");
   }
-
-  document.querySelectorAll("[data-card]").forEach(b=>{
-    b.onclick=()=>{
-      const i=Number(b.dataset.card);
-      if(lock||matched.includes(i)||opened.includes(i))return;
-      opened.push(i);draw();
-      if(opened.length===2){
-        lock=true;
-        const same=cards[opened[0]]===cards[opened[1]];
-        setTimeout(()=>{
-          if(same){
-            matched.push(...opened);
-            score[turn-1]++;
-          }else{
-            turn=3-turn;
-          }
-          opened=[];lock=false;draw();
-          document.getElementById("memory-score").textContent=
-            `玩家1：${score[0]}分　玩家2：${score[1]}分`;
-          status(matched.length===cards.length
-            ?(score[0]===score[1]?"平局！":score[0]>score[1]?"🎉 玩家1获胜！":"🎉 玩家2获胜！")
-            :"玩家"+turn+"回合");
-        },800);
-      }
-    };
-  });
-
-  document.getElementById("restart").append(button("重新开始",memory));
+  $("score-hit-a").onclick=()=>hit(1);
+  $("score-hit-b").onclick=()=>hit(2);
+  $("score-reset").onclick=()=>renderScore(game);
 }
 
-/* 6. 反应测试 */
+/* 好友和在线功能 */
 
-function reaction(){
-  let player=1,times=[null,null],started=0,waiting=false,finished=false,timer=null;
+function getSupabase(){
+  if(!window.supabase){
+    toast("网络加载失败，请刷新页面");
+    return null;
+  }
+  let key=localStorage.getItem("duo_supabase_key");
+  if(!key){
+    key=prompt("请输入你之前复制的 Supabase Publishable Key：");
+    if(!key)return null;
+    localStorage.setItem("duo_supabase_key",key.trim());
+  }
+  try{
+    return window.supabase.createClient(SUPABASE_URL,key.trim());
+  }catch(e){
+    toast("密钥格式有误，请重新填写");
+    return null;
+  }
+}
 
-  shell("⚡ 双人反应测试","等待绿色出现，尽快点击。每人测试一次",`
-    <h3 id="game-status" style="text-align:center">玩家1准备</h3>
-    <button id="reaction-area" style="width:100%;height:190px;border:0;border-radius:18px;background:#7650a5;color:white;font-size:22px">
-      点击开始
-    </button>
-    <p id="reaction-result" style="text-align:center"></p>
-    <div id="restart" style="text-align:center"></div>
-  `);
+async function onlineTic(mode,code){
+  const client=getSupabase();
+  if(!client)return;
 
-  const area=document.getElementById("reaction-area");
+  roomCode=code||Math.random().toString(36).slice(2,8).toUpperCase();
+  mySymbol=mode==="create"?"X":"O";
+  onlineBoard=Array(9).fill("");
+  onlineTurn="X";
+  onlineOver=false;
 
-  area.onclick=()=>{
-    if(finished)return;
+  $("game-content").innerHTML=`
+    ${gameHeader({name:"在线井字棋",icon:"🌐"},"异地好友实时对战")}
+    <div class="game-status">房间号：<strong>${roomCode}</strong><br>把房间号发给好友，让好友加入。</div>
+    <div class="game-board" id="online-board" style="grid-template-columns:repeat(3,1fr)">
+      ${onlineBoard.map((v,i)=>`<button class="cell" data-online="${i}"></button>`).join("")}
+    </div>
+    <div class="game-status" id="online-status">你是 ${mySymbol}，等待对手加入。</div>
+    <div class="game-control">
+      <button class="action-btn" id="copy-room">复制房间号</button>
+      <button class="action-btn" id="online-reset">重新开始</button>
+    </div>
+  `;
 
-    if(!waiting){
-      waiting=true;started=0;
-      area.style.background="#a83d55";
-      area.textContent="等待绿色...";
-      status("玩家"+player+"准备...");
-      timer=setTimeout(()=>{
-        if(!waiting)return;
-        started=performance.now();
-        area.style.background="#168c58";
-        area.textContent="现在点击！";
-      },1200+Math.random()*2500);
-    }else if(!started){
-      clearTimeout(timer);
-      waiting=false;
-      area.style.background="#7650a5";
-      area.textContent="太早了！再试一次";
-      status("玩家"+player+"抢跑，请重新开始");
-    }else{
-      times[player-1]=Math.round(performance.now()-started);
-      waiting=false;started=0;
-      area.style.background="#7650a5";
-      area.textContent="本轮完成";
-      if(player===1){
-        player=2;
-        status("玩家1："+times[0]+"毫秒，请交给玩家2");
-        area.textContent="玩家2点击开始";
+  $("copy-room").onclick=()=>{
+    if(navigator.clipboard){
+      navigator.clipboard.writeText(roomCode).then(()=>toast("房间号已复制"));
+    }else toast("房间号："+roomCode);
+  };
+
+  roomChannel=client.channel("duoplay-room-"+roomCode,{
+    config:{broadcast:{self:false}}
+  });
+
+  roomChannel.on("broadcast",{event:"state"},({payload})=>{
+    if(!payload)return;
+    onlineBoard=payload.board;
+    onlineTurn=payload.turn;
+    onlineOver=payload.over;
+    drawOnline(payload.message||"对战进行中");
+  });
+
+  roomChannel.on("broadcast",{event:"hello"},()=>{
+    $("online-status").textContent="好友已加入！开始对战。";
+  });
+
+  roomChannel.subscribe(async status=>{
+    if(status==="SUBSCRIBED"){
+      if(mode==="join"){
+        await roomChannel.send({type:"broadcast",event:"hello",payload:{joined:true}});
       }else{
-        finished=true;
-        const winner=times[0]<times[1]?"玩家1获胜！":times[0]>times[1]?"玩家2获胜！":"平局！";
-        document.getElementById("reaction-result").textContent=
-          `玩家1：${times[0]}ms　玩家2：${times[1]}ms。${winner}`;
-        status("挑战结束！");
+        $("online-status").textContent="房间已创建，等待好友加入。";
       }
     }
-  };
+  });
 
-  document.getElementById("restart").append(button("重新挑战",reaction));
-}
-
-/* 7. 国际象棋移动练习模式 */
-
-function chess(){
-  const initial=[
-    "♜","♞","♝","♛","♚","♝","♞","♜",
-    "♟","♟","♟","♟","♟","♟","♟","♟",
-    "","","","","","","","",
-    "","","","","","","","",
-    "","","","","","","","",
-    "","","","","","","","",
-    "♙","♙","♙","♙","♙","♙","♙","♙",
-    "♖","♘","♗","♕","♔","♗","♘","♖"
-  ];
-  let board=[...initial],selected=null,turn=1;
-
-  draw();
-
-  function draw(){
-    shell("♜ 国际象棋","双人棋子移动练习模式，轮流选择棋子和目标位置",`
-      <h3 id="game-status" style="text-align:center">${turn===1?"白棋":"黑棋"}回合</h3>
-      <div id="chess-board" style="display:grid;grid-template-columns:repeat(8,1fr);border:3px solid #9e8059">
-        ${board.map((p,i)=>`<button data-chess="${i}" style="aspect-ratio:1;border:0;padding:0;background:${(Math.floor(i/8)+i%8)%2===0?"#e9d5af":"#97724f"};color:${i<16?"#171717":"#fff"};font-size:clamp(17px,6vw,31px)">${p}</button>`).join("")}
-      </div>
-      <p style="text-align:center;color:#aaa;font-size:11px">此版本提供棋子移动练习，尚未实现完整国际象棋规则和将死判定。</p>
-      <div id="restart" style="text-align:center"></div>
-    `);
-
-    document.querySelectorAll("[data-chess]").forEach(b=>{
-      b.onclick=()=>{
-        const i=Number(b.dataset.chess);
-        if(selected===null){
-          if(!board[i])return;
-          selected=i;
-          status("已选中棋子，请选择目标位置");
-        }else{
-          if(i===selected){selected=null;draw();return;}
-          if(board[i]&&((i<16)===(selected<16))){
-            selected=i;status("选择了另一个己方棋子");return;
-          }
-          board[i]=board[selected];board[selected]="";
-          selected=null;turn=3-turn;draw();
-        }
-      };
+  function drawOnline(message){
+    $("online-status").textContent=message+" · 当前回合："+onlineTurn;
+    document.querySelectorAll("[data-online]").forEach(b=>{
+      const i=Number(b.dataset.online);
+      b.textContent=onlineBoard[i];
     });
-    document.getElementById("restart").append(button("重新开始",chess));
   }
-}
 
-/* 8. 中国象棋移动练习模式 */
-
-function xiangqi(){
-  const pieces=[
-    "車","馬","象","士","將","士","象","馬","車",
-    "","","","","","","","","",
-    "","砲","","","","","","砲","",
-    "卒","","卒","","卒","","卒","","卒",
-    "","","","","","","","","",
-    "","","","","","","","","",
-    "兵","","兵","","兵","","兵","","兵",
-    "","炮","","","","","","炮","",
-    "","","","","","","","","",
-    "车","马","相","仕","帅","仕","相","马","车"
-  ];
-  let board=[...pieces],turn=1,selected=null;
-
-  function draw(){
-    shell("🏯 中国象棋","双人棋子移动练习模式",`
-      <h3 id="game-status" style="text-align:center">${turn===1?"红方":"黑方"}回合</h3>
-      <div style="display:grid;grid-template-columns:repeat(9,1fr);gap:2px;background:#9b754b;padding:4px">
-        ${board.map((p,i)=>`<button data-xq="${i}" style="aspect-ratio:1;padding:0;border:1px solid #a17a4b;border-radius:50%;background:#f0d8ac;color:${i<45?"#a22":"#222"};font-size:clamp(12px,4vw,22px)">${p}</button>`).join("")}
-      </div>
-      <p style="text-align:center;color:#aaa;font-size:11px">此版本为棋子移动练习，尚未实现完整中国象棋走棋规则和将军判定。</p>
-      <div id="restart" style="text-align:center"></div>
-    `);
-    document.querySelectorAll("[data-xq]").forEach(b=>{
-      b.onclick=()=>{
-        const i=Number(b.dataset.xq);
-        if(selected===null){
-          if(!board[i])return;
-          selected=i;status("已选中，请选择目标位置");
-        }else{
-          if(i===selected){selected=null;draw();return;}
-          if(board[i]&&((i<45)===(selected<45))){
-            selected=i;status("请选择己方棋子");return;
-          }
-          board[i]=board[selected];board[selected]="";
-          selected=null;turn=3-turn;draw();
-        }
-      };
+  async function sendState(message){
+    await roomChannel.send({
+      type:"broadcast",
+      event:"state",
+      payload:{board:onlineBoard,turn:onlineTurn,over:onlineOver,message}
     });
-    document.getElementById("restart").append(button("重新开始",xiangqi));
   }
-  draw();
-}
 
-/* 9. 双人桌球：回合计分小游戏 */
-
-function pool(){
-  let score=[0,0],turn=0;
-
-  function draw(){
-    shell("🎱 双人桌球","轮流瞄准并击球，先获得5分获胜",`
-      <h3 id="game-status" style="text-align:center">玩家${turn+1}击球</h3>
-      <div style="background:#12664d;padding:22px 12px;border-radius:35px;border:7px solid #80522c;text-align:center">
-        <div style="font-size:55px">🎱</div>
-        <p style="color:white">球桌挑战</p>
-        <div style="font-size:25px;color:white">${score[0]} : ${score[1]}</div>
-      </div>
-      <div style="text-align:center;margin-top:15px">
-        <button class="game-action" id="hit">🎯 击球</button>
-        <p id="pool-result"></p>
-      </div>
-      <div id="restart" style="text-align:center"></div>
-    `);
-
-    document.getElementById("hit").onclick=()=>{
-      if(score.some(s=>s>=5))return;
-      const hit=Math.random()<.65;
-      if(hit)score[turn]++;
-      document.getElementById("pool-result").textContent=hit?"🎉 进球！":"没进球，再接再厉！";
-      if(score[turn]>=5)status("🎉 玩家"+(turn+1)+"获胜！");
-      else{turn=1-turn;status("玩家"+(turn+1)+"击球");}
-      document.getElementById("hit").disabled=score.some(s=>s>=5);
-      document.getElementById("game-status").textContent=score.some(s=>s>=5)?"比赛结束":"玩家"+(turn+1)+"击球";
-      document.querySelector("#pool-result").textContent+=` 比分：${score[0]} : ${score[1]}`;
+  document.querySelectorAll("[data-online]").forEach(b=>{
+    b.onclick=async()=>{
+      const i=Number(b.dataset.online);
+      if(onlineOver||onlineBoard[i]||onlineTurn!==mySymbol)return;
+      onlineBoard[i]=mySymbol;
+      const lines=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+      const won=lines.some(line=>line.every(x=>onlineBoard[x]===mySymbol));
+      onlineOver=won||onlineBoard.every(Boolean);
+      const message=won?mySymbol+" 获胜！":onlineOver?"平局！":"等待对方落子";
+      if(!onlineOver)onlineTurn=mySymbol==="X"?"O":"X";
+      drawOnline(message);
+      await sendState(message);
+      if(onlineOver)finishGame(won);
     };
-    document.getElementById("restart").append(button("重新比赛",pool));
-  }
-  draw();
-}
+  });
 
-/* 10. 乒乓球：双人反应计分 */
-
-function pingpong(){
-  let score=[0,0],turn=1;
-
-  function draw(){
-    shell("🏓 乒乓球","轮流击球，点击按钮争取得分，先得7分获胜",`
-      <h3 id="game-status" style="text-align:center">玩家1发球</h3>
-      <div style="background:#176d68;border-radius:18px;padding:35px 10px;text-align:center">
-        <div style="font-size:65px">🏓</div>
-        <div style="font-size:30px;color:white">${score[0]} : ${score[1]}</div>
-        <p style="color:#d5ffff">双人乒乓挑战</p>
-      </div>
-      <div style="text-align:center;margin-top:18px">
-        <button class="game-action" id="serve" style="font-size:18px">🏓 击球！</button>
-        <p id="ping-result"></p>
-      </div>
-      <div id="restart" style="text-align:center"></div>
-    `);
-
-    document.getElementById("serve").onclick=()=>{
-      if(score.some(s=>s>=7))return;
-      const winner=Math.random()<.5?turn:3-turn;
-      score[winner-1]++;
-      document.querySelector("#ping-result").textContent="这一球玩家"+winner+"得分！";
-      document.getElementById("serve").disabled=score.some(s=>s>=7);
-      if(score.some(s=>s>=7)){
-        status("🎉 玩家"+winner+"获胜！");
-      }else{
-        turn=3-turn;
-        status("玩家"+turn+"发球");
-      }
-      document.getElementById("game-status").textContent=
-        score.some(s=>s>=7)?"比赛结束":"玩家"+turn+"发球";
-      document.querySelector("#ping-result").textContent+=` 比分 ${score[0]} : ${score[1]}`;
-    };
-    document.getElementById("restart").append(button("重新比赛",pingpong));
-  }
-  draw();
-}
-
-/* 邀请好友分享 */
-
-document.getElementById("invite-button").onclick=async()=>{
-  const data={
-    title:"DUO PLAY 双人游戏乐园",
-    text:"来和我一起玩双人小游戏！",
-    url:location.href
+  $("online-reset").onclick=async()=>{
+    if(mySymbol!=="X")return toast("请房主重新开始");
+    onlineBoard=Array(9).fill("");
+    onlineTurn="X";
+    onlineOver=false;
+    drawOnline("新一局开始");
+    await sendState("新一局开始");
   };
+}
+
+function showFriends(){
+  openModal();
+  $("game-content").innerHTML=`
+    ${gameHeader({name:"好友对战",icon:"👥"},"邀请朋友，异地一起玩")}
+    <div class="game-status">在线井字棋支持创建房间和加入房间。</div>
+    <div class="game-control">
+      <button class="action-btn" id="create-room">创建房间</button>
+      <button class="action-btn" id="join-room">加入房间</button>
+    </div>
+  `;
+  $("create-room").onclick=()=>onlineTic("create");
+  $("join-room").onclick=()=>{
+    const code=prompt("请输入好友发给你的房间号：");
+    if(code)onlineTic("join",code.trim().toUpperCase());
+  };
+}
+
+$("friends-nav").onclick=showFriends;
+
+$("invite-button").onclick=shareGame;
+$("banner-invite").onclick=shareGame;
+
+async function shareGame(){
+  const url=location.href.split("?")[0];
+  const data={title:"DUO PLAY 双人游戏",text:"来和我一起玩双人小游戏！",url};
   if(navigator.share){
     try{await navigator.share(data);}catch(e){}
   }else{
-    alert("请复制当前网页地址分享给好友。");
+    try{
+      await navigator.clipboard.writeText(url);
+      toast("游戏链接已复制，发给好友即可");
+    }catch(e){
+      prompt("复制下面的游戏链接",url);
+    }
   }
+}
+
+/* 我的页面 */
+
+function showProfile(){
+  openModal();
+  $("game-content").innerHTML=`
+    ${gameHeader({name:"我的 DUO PLAY",icon:"👤"},"个人游戏数据")}
+    <div class="stats-strip">
+      <div><strong>${stats.played}</strong><span>对战次数</span></div>
+      <div><strong>${stats.wins}</strong><span>胜利次数</span></div>
+      <div><strong>${favorites.length}</strong><span>收藏游戏</span></div>
+    </div>
+    <div class="game-control">
+      <button class="action-btn" id="profile-share">分享游戏</button>
+      <button class="action-btn" id="profile-key">设置联机密钥</button>
+    </div>
+    <div class="game-status">DUO PLAY V10.0 · 游戏数据保存在当前设备。</div>
+  `;
+  $("profile-share").onclick=shareGame;
+  $("profile-key").onclick=()=>{
+    const key=prompt("请输入 Supabase Publishable Key：");
+    if(key){
+      localStorage.setItem("duo_supabase_key",key.trim());
+      toast("密钥已保存在当前设备");
+    }
+  };
+}
+
+$("profile-nav").onclick=showProfile;
+
+$("favorites-nav").onclick=()=>{
+  activeCategory="收藏";
+  document.querySelectorAll(".category").forEach(b=>b.classList.remove("active"));
+  closeModal();
+  renderGames();
+  toast("正在显示收藏游戏");
 };
 
-document.getElementById("friends-nav").onclick=()=>{
-  alert("好友实时房间功能正在开发中。");
+$("home-nav").onclick=()=>{
+  activeCategory="全部";
+  document.querySelectorAll(".category").forEach(b=>{
+    b.classList.toggle("active",b.dataset.category==="全部");
+  });
+  closeModal();
+  renderGames();
+  window.scrollTo({top:0,behavior:"smooth"});
 };
 
-document.getElementById("profile-nav").onclick=()=>{
-  alert("个人中心正在开发中。");
+/* 音效开关 */
+
+$("sound-toggle").onclick=()=>{
+  soundOn=!soundOn;
+  $("sound-toggle").textContent=soundOn?"🔊":"🔇";
+  toast(soundOn?"音效已开启":"音效已关闭");
 };
 
+/* 初始化 */
+
+$("total-games").textContent=gameList.length;
+saveStats();
 renderGames();
 
-/* DUO PLAY V5.0 - 在线五子棋 */
-(() => {
-  const URL = "https://qqdgamrffgoeffcmgyin.supabase.co";
-  const KEY = "把你自己的Publishable key粘贴到这里";
-
-  if (document.getElementById("duo-gomoku-entry")) return;
-
-  const css = document.createElement("style");
-  css.textContent = `
-    #duo-gomoku-entry {
-      position:fixed;right:18px;bottom:145px;z-index:9997;
-      border:0;border-radius:30px;padding:14px 19px;
-      background:#e7a83e;color:#191919;font-weight:bold;
-      box-shadow:0 5px 18px #0003;
-    }
-    #duo-gomoku {
-      display:none;position:fixed;inset:0;z-index:10000;
-      overflow:auto;background:#111522;color:#fff;
-      padding:16px;box-sizing:border-box;
-      font-family:Arial,sans-serif;
-    }
-    #duo-gomoku .gm-wrap {
-      max-width:540px;margin:12px auto;
-      background:#20283a;border-radius:20px;padding:16px;
-    }
-    #duo-gomoku button,#duo-gomoku input {
-      box-sizing:border-box;font-size:15px;border-radius:10px;
-    }
-    #duo-gomoku button {
-      border:0;padding:12px;background:#e7a83e;
-      color:#171717;font-weight:bold;
-    }
-    #duo-gomoku input {
-      width:100%;padding:13px;margin:8px 0;
-      border:1px solid #596176;background:#151b29;color:white;
-    }
-    #duo-gomoku .gm-wide {
-      width:100%;margin:6px 0;
-    }
-    #duo-gomoku .gm-dark {
-      background:#39445c;color:white;
-    }
-    #duo-gomoku-board {
-      display:grid;grid-template-columns:repeat(15,minmax(0,1fr));
-      width:min(92vw,480px);aspect-ratio:1;
-      margin:16px auto;background:#d9ae68;
-      border:5px solid #9a6d36;border-radius:5px;
-      gap:0;padding:2px;box-sizing:border-box;
-    }
-    #duo-gomoku-board button {
-      min-width:0;min-height:0;padding:0;
-      border-radius:0;background:transparent;
-      color:#151515;font-size:clamp(9px,2.8vw,17px);
-      position:relative;font-weight:bold;
-      border-right:1px solid #896b42;
-      border-bottom:1px solid #896b42;
-    }
-    #duo-gomoku-board button.gm-black::after,
-    #duo-gomoku-board button.gm-white::after {
-      content:"";position:absolute;
-      width:78%;height:78%;left:11%;top:11%;
-      border-radius:50%;
-    }
-    #duo-gomoku-board button.gm-black::after {
-      background:#171717;box-shadow:0 1px 3px #333;
-    }
-    #duo-gomoku-board button.gm-white::after {
-      background:#fff;border:1px solid #777;
-      box-sizing:border-box;box-shadow:0 1px 3px #555;
-    }
-    #duo-gomoku-status {
-      text-align:center;min-height:25px;color:#f2cf83;
-      line-height:1.6;
-    }
-    #duo-gomoku-info {text-align:center;line-height:1.8}
-  `;
-  document.head.appendChild(css);
-
-  document.body.insertAdjacentHTML("beforeend", `
-    <button id="duo-gomoku-entry">⚫ 在线五子棋</button>
-    <div id="duo-gomoku">
-      <div class="gm-wrap">
-        <button class="gm-wide gm-dark" id="gm-close">返回游戏大厅</button>
-        <h2 style="text-align:center">⚫ DUO PLAY 五子棋</h2>
-        <p style="text-align:center">创建房间，邀请朋友在线对战</p>
-        <button class="gm-wide" id="gm-create">创建五子棋房间</button>
-        <input id="gm-code-input" maxlength="8"
-          placeholder="输入好友的8位房间号">
-        <button class="gm-wide" id="gm-join">加入好友房间</button>
-        <p id="duo-gomoku-info">尚未加入房间</p>
-        <button class="gm-wide gm-dark" id="gm-copy">复制房间号</button>
-        <p id="duo-gomoku-status">等待创建或加入房间</p>
-        <div id="duo-gomoku-board"></div>
-        <button class="gm-wide" id="gm-reset">重新开始（仅房主）</button>
-      </div>
-    </div>
-  `);
-
-  const $ = id => document.getElementById(id);
-  const panel = $("duo-gomoku");
-  const board = $("duo-gomoku-board");
-  const status = $("duo-gomoku-status");
-  const info = $("duo-gomoku-info");
-
-  let client = null;
-  let channel = null;
-  let room = "";
-  let role = "";
-  let state = newGame();
-
-  function newGame() {
-    return {
-      cells: Array(225).fill(""),
-      turn: "B",
-      winner: ""
-    };
-  }
-
-  function setStatus(message) {
-    status.textContent = message;
-  }
-
-  function render() {
-    board.innerHTML = "";
-
-    state.cells.forEach((piece, index) => {
-      const cell = document.createElement("button");
-      if (piece === "B") cell.className = "gm-black";
-      if (piece === "W") cell.className = "gm-white";
-
-      cell.setAttribute("aria-label",
-        "第" + (Math.floor(index / 15) + 1) +
-        "行第" + (index % 15 + 1) + "列");
-
-      cell.onclick = () => makeMove(index);
-      board.appendChild(cell);
-    });
-
-    const myPiece = role === "host" ? "B" : "W";
-
-    if (state.winner === "DRAW") {
-      setStatus("平局！房主可以重新开始");
-    } else if (state.winner) {
-      setStatus((state.winner === "B" ? "黑棋" : "白棋") +
-        "获胜！房主可以重新开始");
-    } else {
-      setStatus(
-        "你是" + (myPiece === "B" ? "黑棋" : "白棋") +
-        "｜当前：" + (state.turn === "B" ? "黑棋" : "白棋") +
-        (state.turn === myPiece ? "｜轮到你了" : "｜等待对方落子")
-      );
-    }
-  }
-
-  function validState(value) {
-    return value &&
-      Array.isArray(value.cells) &&
-      value.cells.length === 225 &&
-      value.cells.every(x => x === "" || x === "B" || x === "W") &&
-      (value.turn === "B" || value.turn === "W") &&
-      (value.winner === "" || value.winner === "B" ||
-       value.winner === "W" || value.winner === "DRAW");
-  }
-
-  function hasFive(index, piece) {
-    const row = Math.floor(index / 15);
-    const col = index % 15;
-    const directions = [[1,0],[0,1],[1,1],[1,-1]];
-
-    return directions.some(([dr, dc]) => {
-      let count = 1;
-
-      for (const sign of [-1, 1]) {
-        let r = row + dr * sign;
-        let c = col + dc * sign;
-
-        while (
-          r >= 0 && r < 15 &&
-          c >= 0 && c < 15 &&
-          state.cells[r * 15 + c] === piece
-        ) {
-          count++;
-          r += dr * sign;
-          c += dc * sign;
-        }
-      }
-      return count >= 5;
-    });
-  }
-
-  async function broadcastState() {
-    if (!channel) return;
-    await channel.send({
-      type: "broadcast",
-      event: "gomoku_state",
-      payload: state
-    });
-  }
-
-  async function makeMove(index) {
-    if (!channel || state.winner || state.cells[index]) return;
-
-    const mine = role === "host" ? "B" : "W";
-    if (state.turn !== mine) return;
-
-    state.cells[index] = mine;
-
-    if (hasFive(index, mine)) {
-      state.winner = mine;
-    } else if (state.cells.every(Boolean)) {
-      state.winner = "DRAW";
-    } else {
-      state.turn = mine === "B" ? "W" : "B";
-    }
-
-    render();
-    await broadcastState();
-  }
-
-  async function connect(code, myRole) {
-    try {
-      if (KEY.includes("把你自己的")) {
-        alert("请先把自己的 Publishable key 填入代码。");
-        return;
-      }
-
-      if (channel && client) {
-        await client.removeChannel(channel);
-        channel = null;
-      }
-
-      room = code;
-      role = myRole;
-      state = newGame();
-
-      setStatus("正在连接房间……");
-      info.textContent = "房间号：" + room;
-
-      if (!window.supabase) {
-        await new Promise((resolve, reject) => {
-          const script = document.createElement("script");
-          script.src =
-            "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
-          script.onload = resolve;
-          script.onerror = () => reject(
-            new Error("联机组件加载失败")
-          );
-          document.head.appendChild(script);
-        });
-      }
-
-      client = window.supabase.createClient(URL, KEY);
-
-      channel = client.channel("duoplay-gomoku-" + room, {
-        config: { broadcast: { self: false } }
-      });
-
-      channel
-        .on("broadcast", { event: "gomoku_state" }, message => {
-          if (validState(message.payload)) {
-            state = message.payload;
-            render();
-          }
-        })
-        .on("broadcast", { event: "gomoku_hello" }, async () => {
-          if (role === "host") await broadcastState();
-        })
-        .subscribe(async connection => {
-          if (connection === "SUBSCRIBED") {
-            setStatus("🟢 已连接，等待好友");
-
-            if (role === "guest") {
-              await channel.send({
-                type: "broadcast",
-                event: "gomoku_hello",
-                payload: { joined: true }
-              });
-            }
-            render();
-          } else if (
-            connection === "CHANNEL_ERROR" ||
-            connection === "TIMED_OUT"
-          ) {
-            setStatus("连接失败，请检查网络和密钥");
-          }
-        });
-    } catch (error) {
-      setStatus("连接出错：" + error.message);
-    }
-  }
-
-  $("duo-gomoku-entry").onclick = () => {
-    panel.style.display = "block";
-  };
-
-  $("gm-close").onclick = () => {
-    panel.style.display = "none";
-  };
-
-  $("gm-create").onclick = () => {
-    const bytes = new Uint8Array(4);
-    crypto.getRandomValues(bytes);
-    const code = Array.from(bytes)
-      .map(x => x.toString(16).padStart(2, "0"))
-      .join("").toUpperCase();
-
-    connect(code, "host");
-  };
-
-  $("gm-join").onclick = () => {
-    const code = $("gm-code-input").value.trim().toUpperCase();
-
-    if (!/^[A-F0-9]{8}$/.test(code)) {
-      alert("请输入8位正确的房间号");
-      return;
-    }
-
-    connect(code, "guest");
-  };
-
-  $("gm-copy").onclick = async () => {
-    if (!room) {
-      alert("请先创建或加入房间");
-      return;
-    }
-
-    try {
-      await navigator.clipboard.writeText(room);
-      setStatus("房间号已复制：" + room);
-    } catch {
-      prompt("请复制房间号：", room);
-    }
-  };
-
-  $("gm-reset").onclick = async () => {
-    if (role !== "host" || !channel) {
-      alert("只有已连接的房主可以重新开始");
-      return;
-    }
-
-    state = newGame();
-    render();
-    await broadcastState();
-  };
-
-  render();
-})();
+/* 支持通过分享链接打开房间 */
+const params=new URLSearchParams(location.search);
+if(params.get("room")){
+  setTimeout(()=>onlineTic("join",params.get("room").toUpperCase()),500);
+}
