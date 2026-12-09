@@ -1054,3 +1054,351 @@ document.getElementById("profile-nav").onclick=()=>{
 };
 
 renderGames();
+
+/* DUO PLAY V5.0 - 在线五子棋 */
+(() => {
+  const URL = "https://qqdgamrffgoeffcmgyin.supabase.co";
+  const KEY = "把你自己的Publishable key粘贴到这里";
+
+  if (document.getElementById("duo-gomoku-entry")) return;
+
+  const css = document.createElement("style");
+  css.textContent = `
+    #duo-gomoku-entry {
+      position:fixed;right:18px;bottom:145px;z-index:9997;
+      border:0;border-radius:30px;padding:14px 19px;
+      background:#e7a83e;color:#191919;font-weight:bold;
+      box-shadow:0 5px 18px #0003;
+    }
+    #duo-gomoku {
+      display:none;position:fixed;inset:0;z-index:10000;
+      overflow:auto;background:#111522;color:#fff;
+      padding:16px;box-sizing:border-box;
+      font-family:Arial,sans-serif;
+    }
+    #duo-gomoku .gm-wrap {
+      max-width:540px;margin:12px auto;
+      background:#20283a;border-radius:20px;padding:16px;
+    }
+    #duo-gomoku button,#duo-gomoku input {
+      box-sizing:border-box;font-size:15px;border-radius:10px;
+    }
+    #duo-gomoku button {
+      border:0;padding:12px;background:#e7a83e;
+      color:#171717;font-weight:bold;
+    }
+    #duo-gomoku input {
+      width:100%;padding:13px;margin:8px 0;
+      border:1px solid #596176;background:#151b29;color:white;
+    }
+    #duo-gomoku .gm-wide {
+      width:100%;margin:6px 0;
+    }
+    #duo-gomoku .gm-dark {
+      background:#39445c;color:white;
+    }
+    #duo-gomoku-board {
+      display:grid;grid-template-columns:repeat(15,minmax(0,1fr));
+      width:min(92vw,480px);aspect-ratio:1;
+      margin:16px auto;background:#d9ae68;
+      border:5px solid #9a6d36;border-radius:5px;
+      gap:0;padding:2px;box-sizing:border-box;
+    }
+    #duo-gomoku-board button {
+      min-width:0;min-height:0;padding:0;
+      border-radius:0;background:transparent;
+      color:#151515;font-size:clamp(9px,2.8vw,17px);
+      position:relative;font-weight:bold;
+      border-right:1px solid #896b42;
+      border-bottom:1px solid #896b42;
+    }
+    #duo-gomoku-board button.gm-black::after,
+    #duo-gomoku-board button.gm-white::after {
+      content:"";position:absolute;
+      width:78%;height:78%;left:11%;top:11%;
+      border-radius:50%;
+    }
+    #duo-gomoku-board button.gm-black::after {
+      background:#171717;box-shadow:0 1px 3px #333;
+    }
+    #duo-gomoku-board button.gm-white::after {
+      background:#fff;border:1px solid #777;
+      box-sizing:border-box;box-shadow:0 1px 3px #555;
+    }
+    #duo-gomoku-status {
+      text-align:center;min-height:25px;color:#f2cf83;
+      line-height:1.6;
+    }
+    #duo-gomoku-info {text-align:center;line-height:1.8}
+  `;
+  document.head.appendChild(css);
+
+  document.body.insertAdjacentHTML("beforeend", `
+    <button id="duo-gomoku-entry">⚫ 在线五子棋</button>
+    <div id="duo-gomoku">
+      <div class="gm-wrap">
+        <button class="gm-wide gm-dark" id="gm-close">返回游戏大厅</button>
+        <h2 style="text-align:center">⚫ DUO PLAY 五子棋</h2>
+        <p style="text-align:center">创建房间，邀请朋友在线对战</p>
+        <button class="gm-wide" id="gm-create">创建五子棋房间</button>
+        <input id="gm-code-input" maxlength="8"
+          placeholder="输入好友的8位房间号">
+        <button class="gm-wide" id="gm-join">加入好友房间</button>
+        <p id="duo-gomoku-info">尚未加入房间</p>
+        <button class="gm-wide gm-dark" id="gm-copy">复制房间号</button>
+        <p id="duo-gomoku-status">等待创建或加入房间</p>
+        <div id="duo-gomoku-board"></div>
+        <button class="gm-wide" id="gm-reset">重新开始（仅房主）</button>
+      </div>
+    </div>
+  `);
+
+  const $ = id => document.getElementById(id);
+  const panel = $("duo-gomoku");
+  const board = $("duo-gomoku-board");
+  const status = $("duo-gomoku-status");
+  const info = $("duo-gomoku-info");
+
+  let client = null;
+  let channel = null;
+  let room = "";
+  let role = "";
+  let state = newGame();
+
+  function newGame() {
+    return {
+      cells: Array(225).fill(""),
+      turn: "B",
+      winner: ""
+    };
+  }
+
+  function setStatus(message) {
+    status.textContent = message;
+  }
+
+  function render() {
+    board.innerHTML = "";
+
+    state.cells.forEach((piece, index) => {
+      const cell = document.createElement("button");
+      if (piece === "B") cell.className = "gm-black";
+      if (piece === "W") cell.className = "gm-white";
+
+      cell.setAttribute("aria-label",
+        "第" + (Math.floor(index / 15) + 1) +
+        "行第" + (index % 15 + 1) + "列");
+
+      cell.onclick = () => makeMove(index);
+      board.appendChild(cell);
+    });
+
+    const myPiece = role === "host" ? "B" : "W";
+
+    if (state.winner === "DRAW") {
+      setStatus("平局！房主可以重新开始");
+    } else if (state.winner) {
+      setStatus((state.winner === "B" ? "黑棋" : "白棋") +
+        "获胜！房主可以重新开始");
+    } else {
+      setStatus(
+        "你是" + (myPiece === "B" ? "黑棋" : "白棋") +
+        "｜当前：" + (state.turn === "B" ? "黑棋" : "白棋") +
+        (state.turn === myPiece ? "｜轮到你了" : "｜等待对方落子")
+      );
+    }
+  }
+
+  function validState(value) {
+    return value &&
+      Array.isArray(value.cells) &&
+      value.cells.length === 225 &&
+      value.cells.every(x => x === "" || x === "B" || x === "W") &&
+      (value.turn === "B" || value.turn === "W") &&
+      (value.winner === "" || value.winner === "B" ||
+       value.winner === "W" || value.winner === "DRAW");
+  }
+
+  function hasFive(index, piece) {
+    const row = Math.floor(index / 15);
+    const col = index % 15;
+    const directions = [[1,0],[0,1],[1,1],[1,-1]];
+
+    return directions.some(([dr, dc]) => {
+      let count = 1;
+
+      for (const sign of [-1, 1]) {
+        let r = row + dr * sign;
+        let c = col + dc * sign;
+
+        while (
+          r >= 0 && r < 15 &&
+          c >= 0 && c < 15 &&
+          state.cells[r * 15 + c] === piece
+        ) {
+          count++;
+          r += dr * sign;
+          c += dc * sign;
+        }
+      }
+      return count >= 5;
+    });
+  }
+
+  async function broadcastState() {
+    if (!channel) return;
+    await channel.send({
+      type: "broadcast",
+      event: "gomoku_state",
+      payload: state
+    });
+  }
+
+  async function makeMove(index) {
+    if (!channel || state.winner || state.cells[index]) return;
+
+    const mine = role === "host" ? "B" : "W";
+    if (state.turn !== mine) return;
+
+    state.cells[index] = mine;
+
+    if (hasFive(index, mine)) {
+      state.winner = mine;
+    } else if (state.cells.every(Boolean)) {
+      state.winner = "DRAW";
+    } else {
+      state.turn = mine === "B" ? "W" : "B";
+    }
+
+    render();
+    await broadcastState();
+  }
+
+  async function connect(code, myRole) {
+    try {
+      if (KEY.includes("把你自己的")) {
+        alert("请先把自己的 Publishable key 填入代码。");
+        return;
+      }
+
+      if (channel && client) {
+        await client.removeChannel(channel);
+        channel = null;
+      }
+
+      room = code;
+      role = myRole;
+      state = newGame();
+
+      setStatus("正在连接房间……");
+      info.textContent = "房间号：" + room;
+
+      if (!window.supabase) {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src =
+            "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
+          script.onload = resolve;
+          script.onerror = () => reject(
+            new Error("联机组件加载失败")
+          );
+          document.head.appendChild(script);
+        });
+      }
+
+      client = window.supabase.createClient(URL, KEY);
+
+      channel = client.channel("duoplay-gomoku-" + room, {
+        config: { broadcast: { self: false } }
+      });
+
+      channel
+        .on("broadcast", { event: "gomoku_state" }, message => {
+          if (validState(message.payload)) {
+            state = message.payload;
+            render();
+          }
+        })
+        .on("broadcast", { event: "gomoku_hello" }, async () => {
+          if (role === "host") await broadcastState();
+        })
+        .subscribe(async connection => {
+          if (connection === "SUBSCRIBED") {
+            setStatus("🟢 已连接，等待好友");
+
+            if (role === "guest") {
+              await channel.send({
+                type: "broadcast",
+                event: "gomoku_hello",
+                payload: { joined: true }
+              });
+            }
+            render();
+          } else if (
+            connection === "CHANNEL_ERROR" ||
+            connection === "TIMED_OUT"
+          ) {
+            setStatus("连接失败，请检查网络和密钥");
+          }
+        });
+    } catch (error) {
+      setStatus("连接出错：" + error.message);
+    }
+  }
+
+  $("duo-gomoku-entry").onclick = () => {
+    panel.style.display = "block";
+  };
+
+  $("gm-close").onclick = () => {
+    panel.style.display = "none";
+  };
+
+  $("gm-create").onclick = () => {
+    const bytes = new Uint8Array(4);
+    crypto.getRandomValues(bytes);
+    const code = Array.from(bytes)
+      .map(x => x.toString(16).padStart(2, "0"))
+      .join("").toUpperCase();
+
+    connect(code, "host");
+  };
+
+  $("gm-join").onclick = () => {
+    const code = $("gm-code-input").value.trim().toUpperCase();
+
+    if (!/^[A-F0-9]{8}$/.test(code)) {
+      alert("请输入8位正确的房间号");
+      return;
+    }
+
+    connect(code, "guest");
+  };
+
+  $("gm-copy").onclick = async () => {
+    if (!room) {
+      alert("请先创建或加入房间");
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(room);
+      setStatus("房间号已复制：" + room);
+    } catch {
+      prompt("请复制房间号：", room);
+    }
+  };
+
+  $("gm-reset").onclick = async () => {
+    if (role !== "host" || !channel) {
+      alert("只有已连接的房主可以重新开始");
+      return;
+    }
+
+    state = newGame();
+    render();
+    await broadcastState();
+  };
+
+  render();
+})();
