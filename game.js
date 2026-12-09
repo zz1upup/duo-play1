@@ -1,4 +1,87 @@
 
+/* DUO PLAY V3.0 - 游戏体验升级 */
+
+const DuoStats = {
+  get() {
+    try {
+      return JSON.parse(localStorage.getItem("duo-stats") || '{"games":0,"wins":0}');
+    } catch {
+      return {games:0,wins:0};
+    }
+  },
+
+  save(win=false) {
+    const s=this.get();
+    s.games++;
+    if(win) s.wins++;
+    localStorage.setItem("duo-stats",JSON.stringify(s));
+  },
+
+  show() {
+    const s=this.get();
+    alert(
+      "DUO PLAY 游戏统计\n\n"+
+      "完成对局："+s.games+"\n"+
+      "获胜次数："+s.wins
+    );
+  }
+};
+
+/* 游戏音效 */
+const DuoSound = {
+  play(type="click") {
+    try {
+      const ctx=new (window.AudioContext||window.webkitAudioContext)();
+      const osc=ctx.createOscillator();
+      const gain=ctx.createGain();
+      const tones={click:440,win:880,lose:220};
+      osc.frequency.value=tones[type]||440;
+      osc.type="sine";
+      gain.gain.setValueAtTime(.08,ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime+.2);
+      osc.onended=()=>ctx.close();
+    } catch(e) {}
+  }
+};
+
+/* 全局游戏快捷功能 */
+function duoBackToGames() {
+  modal.classList.remove("show");
+}
+
+function duoShare() {
+  if(navigator.share) {
+    navigator.share({
+      title:"DUO PLAY",
+      text:"来和我一起玩双人游戏！",
+      url:location.href
+    }).catch(()=>{});
+  } else {
+    alert(location.href);
+  }
+}
+
+/* 增加统计入口 */
+document.getElementById("profile-nav").onclick=()=>{
+  DuoStats.show();
+};
+
+/* 增加页面返回顶部功能 */
+window.addEventListener("keydown",e=>{
+  if(e.key==="Escape") duoBackToGames();
+});
+
+/* 游戏点击音效 */
+document.addEventListener("click",e=>{
+  if(e.target.closest(".game-action,.primary-btn,.category")) {
+    DuoSound.play("click");
+  }
+});
+
 /* ==================================
    DUO PLAY V2.0
    50款游戏大厅 + 首批10款双人游戏
